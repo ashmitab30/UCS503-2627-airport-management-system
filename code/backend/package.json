@@ -10,7 +10,8 @@
     "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --runInBand --forceExit",
     "check:secrets": "node scripts/checkSecrets.js",
     "migrate": "node scripts/migrate.js",
-    "seed": "node scripts/seed.js"
+    "seed": "node scripts/seed.js",
+    "db:reset": "node scripts/dbReset.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
