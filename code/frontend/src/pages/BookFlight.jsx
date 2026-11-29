@@ -11,6 +11,7 @@ import { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import SiteHeader from './SiteHeader.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useSocket } from '../context/SocketContext.jsx';
 import { apiFetch } from '../api/client.js';
 import { styles } from '../styles.js';
 import FlightSearchFilters from '../components/booking/FlightSearchFilters.jsx';
@@ -22,6 +23,7 @@ import { formatINR, formatDate, formatTime, dayOffsetLabel } from '../utils/form
 
 export default function BookFlight() {
   const { token } = useAuth();
+  const { socket } = useSocket() || {};
   const location = useLocation();
 
   // ── Search state ──────────────────────────────────────────────────────────
@@ -48,6 +50,42 @@ export default function BookFlight() {
   const [step, setStep] = useState('search'); // search | results | seat | hold | confirmed
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+
+  // Subscribe to flight room while seat map is open; unsubscribe when leaving
+  useEffect(() => {
+    if (!socket || step !== 'seat' || !selectedFlight?.id) return;
+    const fId = selectedFlight.id;
+
+    const subscribe = () => {
+      socket.emit('subscribe_flight', fId);
+    };
+
+    const handleSeatEvent = (payload) => {
+      if (!payload || Number(payload.flightId) !== Number(fId) || !payload.seatId) return;
+      const isReleased = payload.status === 'cancelled';
+      setSeats((prev) =>
+        prev.map((s) =>
+          s.id === payload.seatId
+            ? { ...s, is_booked: !isReleased, is_available: isReleased }
+            : s
+        )
+      );
+    };
+
+    subscribe();
+    socket.on('connect', subscribe);
+    socket.on('seat:held', handleSeatEvent);
+    socket.on('booking:created', handleSeatEvent);
+    socket.on('booking:cancelled', handleSeatEvent);
+
+    return () => {
+      socket.emit('unsubscribe_flight', fId);
+      socket.off('connect', subscribe);
+      socket.off('seat:held', handleSeatEvent);
+      socket.off('booking:created', handleSeatEvent);
+      socket.off('booking:cancelled', handleSeatEvent);
+    };
+  }, [socket, step, selectedFlight?.id]);
 
   // Pre-fill search from query params (e.g. from FlightTracking link)
   useEffect(() => {

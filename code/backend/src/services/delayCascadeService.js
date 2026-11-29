@@ -228,7 +228,7 @@ export async function logFlightDelayAndCascade({ flightId, delayMinutes, reasonC
         if (item.room) {
           io.to(item.room).emit(item.event, item.payload);
         } else {
-          io.emit(item.event, item.payload);
+          io.to('ops_feed').emit(item.event, item.payload);
         }
       }
       io.to('ops_feed').emit('flight:delayed', {

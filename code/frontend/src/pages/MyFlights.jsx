@@ -137,6 +137,30 @@ export default function MyFlights({
 
   useEffect(() => {
     if (!socket) return;
+    const flightIds = new Set();
+    (bookings || []).forEach((b) => {
+      if (b?.flight_id) flightIds.add(b.flight_id);
+    });
+    (connections || []).forEach((c) => {
+      if (c?.inbound_flight_id) flightIds.add(c.inbound_flight_id);
+      if (c?.outbound_flight_id) flightIds.add(c.outbound_flight_id);
+    });
+
+    const subscribeAll = () => {
+      flightIds.forEach((fId) => socket.emit('subscribe_flight', fId));
+    };
+
+    subscribeAll();
+    socket.on('connect', subscribeAll);
+
+    return () => {
+      socket.off('connect', subscribeAll);
+      flightIds.forEach((fId) => socket.emit('unsubscribe_flight', fId));
+    };
+  }, [socket, bookings, connections]);
+
+  useEffect(() => {
+    if (!socket) return;
     const onEvent = () => {
       loadBookings();
       loadConnections();

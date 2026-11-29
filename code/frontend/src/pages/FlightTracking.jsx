@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useSocket } from '../context/SocketContext.jsx';
 import { apiFetch } from '../api/client.js';
 import { styles } from '../styles.js';
 import SiteHeader from './SiteHeader.jsx';
@@ -9,8 +10,15 @@ import { formatDate, formatTime, dayOffsetLabel } from '../utils/format.js';
 export default function FlightTracking() {
   const { flightId } = useParams();
   const { token } = useAuth();
+  const { socket } = useSocket() || {};
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
+
+  const loadTracking = useCallback(() => {
+    return apiFetch(`/tracking/${flightId}`, { token })
+      .then((d) => setData(d))
+      .catch((err) => setError(err.message));
+  }, [flightId, token]);
 
   useEffect(() => {
     let cancelled = false;
@@ -23,6 +31,28 @@ export default function FlightTracking() {
     const interval = setInterval(load, 30000);
     return () => { cancelled = true; clearInterval(interval); };
   }, [flightId, token]);
+
+  useEffect(() => {
+    const fId = Number(flightId);
+    if (!socket || !Number.isInteger(fId) || fId <= 0) return;
+
+    const subscribe = () => socket.emit('subscribe_flight', fId);
+    subscribe();
+    socket.on('connect', subscribe);
+    socket.on('flight:status_updated', loadTracking);
+    socket.on('flight:delayed', loadTracking);
+    socket.on('flight:gate_changed', loadTracking);
+    socket.on('delay:cascade', loadTracking);
+
+    return () => {
+      socket.emit('unsubscribe_flight', fId);
+      socket.off('connect', subscribe);
+      socket.off('flight:status_updated', loadTracking);
+      socket.off('flight:delayed', loadTracking);
+      socket.off('flight:gate_changed', loadTracking);
+      socket.off('delay:cascade', loadTracking);
+    };
+  }, [socket, flightId, loadTracking]);
 
   function phaseLabel(phase) {
     if (!phase) return 'Scheduled';

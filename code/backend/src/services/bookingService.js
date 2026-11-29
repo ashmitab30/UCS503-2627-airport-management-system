@@ -74,6 +74,7 @@ export async function searchFlights(
             d.code AS dest_code, d.name AS dest_name,
             at.model AS aircraft_model, at.size_class,
             f.base_price_cents AS mock_price_cents,
+            f.base_price_cents AS price_cents,
             ROUND(f.base_price_cents * 1.0) AS economy_price_cents,
             ROUND(f.base_price_cents * 1.4) AS premium_economy_price_cents,
             ROUND(f.base_price_cents * 2.2) AS business_price_cents,
@@ -817,7 +818,7 @@ export async function cancelBooking({ bookingId, userId, isAdmin = false }, dbCl
 
     // Cancel booking & release seat
     const updateRes = await client.query(
-      "UPDATE booking SET status = 'cancelled' WHERE id = $1 RETURNING id, booking_ref, status",
+      "UPDATE booking SET status = 'cancelled' WHERE id = $1 RETURNING id, user_id, flight_id, seat_id, booking_ref, status",
       [bookingId]
     );
 

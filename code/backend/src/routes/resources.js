@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { pool } from '../db/pool.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
+import { STAFF_ROLES } from '../constants/index.js';
 
 export const resourcesRouter = Router();
 
@@ -44,8 +45,8 @@ resourcesRouter.post(
   }
 );
 
-// GET /resources?airport_id=&type=&status=
-resourcesRouter.get('/', authenticate, async (req, res) => {
+// GET /resources?airport_id=&type=&status= — staff, ops_manager, admin.
+resourcesRouter.get('/', authenticate, requireRole(...STAFF_ROLES), async (req, res) => {
   const { airport_id, type, status } = req.query;
   const conditions = [];
   const params = [];
