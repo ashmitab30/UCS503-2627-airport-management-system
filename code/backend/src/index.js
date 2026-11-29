@@ -33,6 +33,7 @@ import { parkingRouter } from './routes/parking.js';
 import { securityRouter } from './routes/security.js';
 import { facilitiesRouter } from './routes/facilities.js';
 import { chatRouter } from './routes/chat.js';
+import { cleanupExpiredHolds } from './services/bookingService.js';
 
 const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf-8'));
 
@@ -251,4 +252,25 @@ if (process.env.NODE_ENV !== 'test') {
   server.listen(PORT, () => {
     console.log(`Airport Management backend listening on port ${PORT}`);
   });
+
+  let holdCleanupInFlight = false;
+  const holdCleanupInterval = setInterval(async () => {
+    if (holdCleanupInFlight) return;
+    holdCleanupInFlight = true;
+    try {
+      await cleanupExpiredHolds(pool, io);
+    } catch (err) {
+      console.error('Error cleaning up expired holds:', err.message);
+    } finally {
+      holdCleanupInFlight = false;
+    }
+  }, 60_000);
+  holdCleanupInterval.unref?.();
+
+  const stopHoldCleanup = () => {
+    clearInterval(holdCleanupInterval);
+  };
+  server.on('close', stopHoldCleanup);
+  process.on('SIGTERM', stopHoldCleanup);
+  process.on('SIGINT', stopHoldCleanup);
 }

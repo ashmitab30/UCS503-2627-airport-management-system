@@ -62,7 +62,7 @@ export default function BookFlight() {
 
     const handleSeatEvent = (payload) => {
       if (!payload || Number(payload.flightId) !== Number(fId) || !payload.seatId) return;
-      const isReleased = payload.status === 'cancelled';
+      const isReleased = payload.status === 'cancelled' || payload.status === 'available';
       setSeats((prev) =>
         prev.map((s) =>
           s.id === payload.seatId
@@ -75,6 +75,7 @@ export default function BookFlight() {
     subscribe();
     socket.on('connect', subscribe);
     socket.on('seat:held', handleSeatEvent);
+    socket.on('seat:released', handleSeatEvent);
     socket.on('booking:created', handleSeatEvent);
     socket.on('booking:cancelled', handleSeatEvent);
 
@@ -82,10 +83,28 @@ export default function BookFlight() {
       socket.emit('unsubscribe_flight', fId);
       socket.off('connect', subscribe);
       socket.off('seat:held', handleSeatEvent);
+      socket.off('seat:released', handleSeatEvent);
       socket.off('booking:created', handleSeatEvent);
       socket.off('booking:cancelled', handleSeatEvent);
     };
   }, [socket, step, selectedFlight?.id]);
+
+  // Handle hold expiry for the current user's held booking
+  useEffect(() => {
+    if (!socket) return;
+    const handleHoldExpired = (payload) => {
+      if (heldBooking && Number(payload?.bookingId) === Number(heldBooking.id)) {
+        setHeldBooking(null);
+        setSelectedSeat(null);
+        setStep('seat');
+        setError('Your seat hold expired. Please select a seat again.');
+      }
+    };
+    socket.on('booking:hold_expired', handleHoldExpired);
+    return () => {
+      socket.off('booking:hold_expired', handleHoldExpired);
+    };
+  }, [socket, heldBooking]);
 
   // Pre-fill search from query params (e.g. from FlightTracking link)
   useEffect(() => {

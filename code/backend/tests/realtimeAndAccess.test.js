@@ -1,10 +1,10 @@
 import { jest } from '@jest/globals';
 import request from 'supertest';
 import { io as ioClient } from 'socket.io-client';
-import { app, server } from '../src/index.js';
+import { app, server, io as realIo } from '../src/index.js';
 import { pool } from '../src/db/pool.js';
 import { signToken } from '../src/utils/jwt.js';
-import { searchFlights } from '../src/services/bookingService.js';
+import { searchFlights, cleanupExpiredHolds } from '../src/services/bookingService.js';
 
 function createMockIo() {
   const roomEmits = [];
@@ -84,7 +84,7 @@ describe('Realtime Socket Audiences, Access Control & Small Fixes', () => {
     const gRes = await pool.query('SELECT id FROM gate WHERE airport_id = $1 LIMIT 1', [airports.DEL.id]);
     gateId = gRes.rows[0].id;
 
-    for (const role of ['passenger', 'other_passenger', 'ground_crew', 'ops_manager', 'admin']) {
+    for (const role of ['passenger', 'other_passenger', 'ground_crew', 'ops_manager', 'admin', 'security', 'medical']) {
       const actualRole = role === 'other_passenger' ? 'passenger' : role;
       const uRes = await pool.query(
         `INSERT INTO "user" (name, email, password_hash, role)
@@ -130,7 +130,7 @@ describe('Realtime Socket Audiences, Access Control & Small Fixes', () => {
   });
 
   describe('PART A.3: Socket Room Audiences (No Global io.emit)', () => {
-    test('booking lifecycle events target user:<owner>, ops_feed, and flight:<id> with public seat counts only', async () => {
+    test('booking lifecycle events target user:<owner>, booking staff roles (not ops_feed/security/medical), and flight:<id> with public seat counts only', async () => {
       const { flight, seats } = await createTestFlight({ flightNumber: 'RT-BK1' });
       const mockIo = createMockIo();
       app.set('io', mockIo);
@@ -138,6 +138,7 @@ describe('Realtime Socket Audiences, Access Control & Small Fixes', () => {
       const ownerRoom = `user:${users.passenger.id}`;
       const otherRoom = `user:${users.other_passenger.id}`;
       const flightRoom = `flight:${flight.id}`;
+      const staffRooms = ['role:admin', 'role:ops_manager', 'role:ground_crew'];
 
       // 1. Hold seat -> seat:held to flight:<id> only (counts, no bookingId/userId)
       const holdRes = await request(app)
@@ -160,7 +161,7 @@ describe('Realtime Socket Audiences, Access Control & Small Fixes', () => {
       expect(heldEmits[0].payload.bookingId).toBeUndefined();
       expect(heldEmits[0].payload.userId).toBeUndefined();
 
-      // 2. Confirm payment -> booking:confirmed to user:<owner> and ops_feed
+      // 2. Confirm payment -> booking:confirmed to user:<owner> and booking staff roles (NOT ops_feed/security/medical)
       mockIo.roomEmits.length = 0;
       const confirmRes = await request(app)
         .post(`/bookings/${holdRes.body.booking.id}/confirm-payment`)
@@ -168,12 +169,14 @@ describe('Realtime Socket Audiences, Access Control & Small Fixes', () => {
         .send({ payment_method: 'mock_card' });
       expect(confirmRes.status).toBe(200);
       expect(mockIo.globalEmits).toEqual([]);
-      expect(mockIo.roomEmits.filter((e) => e.event === 'booking:confirmed').map((e) => e.room).sort()).toEqual(
-        ['ops_feed', ownerRoom].sort()
-      );
+      const confirmRooms = mockIo.roomEmits.filter((e) => e.event === 'booking:confirmed').map((e) => e.room);
+      expect(confirmRooms.slice().sort()).toEqual([ownerRoom, ...staffRooms].sort());
+      expect(confirmRooms).not.toContain('ops_feed');
+      expect(confirmRooms).not.toContain('role:security');
+      expect(confirmRooms).not.toContain('role:medical');
       expect(mockIo.roomEmits.some((e) => e.room === otherRoom)).toBe(false);
 
-      // 3. Check-in -> booking:checked_in to user:<owner> and ops_feed
+      // 3. Check-in -> booking:checked_in to user:<owner> and booking staff roles (NOT ops_feed/security/medical)
       mockIo.roomEmits.length = 0;
       const checkInRes = await request(app)
         .post(`/bookings/${holdRes.body.booking.id}/check-in`)
@@ -181,9 +184,11 @@ describe('Realtime Socket Audiences, Access Control & Small Fixes', () => {
         .send({});
       expect(checkInRes.status).toBe(200);
       expect(mockIo.globalEmits).toEqual([]);
-      expect(mockIo.roomEmits.filter((e) => e.event === 'booking:checked_in').map((e) => e.room).sort()).toEqual(
-        ['ops_feed', ownerRoom].sort()
-      );
+      const checkInRooms = mockIo.roomEmits.filter((e) => e.event === 'booking:checked_in').map((e) => e.room);
+      expect(checkInRooms.slice().sort()).toEqual([ownerRoom, ...staffRooms].sort());
+      expect(checkInRooms).not.toContain('ops_feed');
+      expect(checkInRooms).not.toContain('role:security');
+      expect(checkInRooms).not.toContain('role:medical');
       expect(mockIo.roomEmits.some((e) => e.room === otherRoom)).toBe(false);
 
       // 4. Assistance request -> user:<owner>, ops_feed, and staff roles; NOT global or other user
@@ -198,7 +203,7 @@ describe('Realtime Socket Audiences, Access Control & Small Fixes', () => {
       expect(mockIo.roomEmits.some((e) => e.event === 'assistance:created' && e.room === 'ops_feed')).toBe(true);
       expect(mockIo.roomEmits.some((e) => e.room === otherRoom)).toBe(false);
 
-      // 5. Admin cancels passenger's booking -> booking:cancelled to user:<owner>, ops_feed, and flight:<id> (counts)
+      // 5. Admin cancels passenger's booking -> booking:cancelled to user:<owner>, booking staff roles, and flight:<id> (counts)
       mockIo.roomEmits.length = 0;
       const cancelRes = await request(app)
         .post(`/bookings/${holdRes.body.booking.id}/cancel`)
@@ -207,9 +212,10 @@ describe('Realtime Socket Audiences, Access Control & Small Fixes', () => {
       expect(cancelRes.status).toBe(200);
       expect(mockIo.globalEmits).toEqual([]);
       const cancelRooms = mockIo.roomEmits.filter((e) => e.event === 'booking:cancelled').map((e) => e.room);
-      expect(cancelRooms).toContain(ownerRoom);
-      expect(cancelRooms).toContain('ops_feed');
-      expect(cancelRooms).toContain(flightRoom);
+      expect(cancelRooms.slice().sort()).toEqual([ownerRoom, ...staffRooms, flightRoom].sort());
+      expect(cancelRooms).not.toContain('ops_feed');
+      expect(cancelRooms).not.toContain('role:security');
+      expect(cancelRooms).not.toContain('role:medical');
       expect(cancelRooms).not.toContain(otherRoom);
       expect(cancelRooms).not.toContain(`user:${users.admin.id}`);
       const flightCancelEmit = mockIo.roomEmits.find(
@@ -223,7 +229,7 @@ describe('Realtime Socket Audiences, Access Control & Small Fixes', () => {
         totalSeats: 3,
       });
 
-      // 6. Direct create -> booking:created to user:<owner>, ops_feed, and flight:<id> (counts)
+      // 6. Direct create -> booking:created to user:<owner>, booking staff roles, and flight:<id> (counts)
       mockIo.roomEmits.length = 0;
       const directRes = await request(app)
         .post('/bookings')
@@ -231,6 +237,11 @@ describe('Realtime Socket Audiences, Access Control & Small Fixes', () => {
         .send({ flight_id: flight.id, seat_id: seats[1].id });
       expect(directRes.status).toBe(201);
       expect(mockIo.globalEmits).toEqual([]);
+      const createdRooms = mockIo.roomEmits.filter((e) => e.event === 'booking:created').map((e) => e.room);
+      expect(createdRooms.slice().sort()).toEqual([ownerRoom, ...staffRooms, flightRoom].sort());
+      expect(createdRooms).not.toContain('ops_feed');
+      expect(createdRooms).not.toContain('role:security');
+      expect(createdRooms).not.toContain('role:medical');
       const createdFlightEmit = mockIo.roomEmits.find(
         (e) => e.event === 'booking:created' && e.room === flightRoom
       );
@@ -243,6 +254,143 @@ describe('Realtime Socket Audiences, Access Control & Small Fixes', () => {
       });
       expect(createdFlightEmit.payload.bookingId).toBeUndefined();
       expect(mockIo.roomEmits.some((e) => e.room === otherRoom)).toBe(false);
+    });
+
+    test('hold expiry frees seat, emits seat:released to flight:<id> only and booking:hold_expired to owner only', async () => {
+      const { flight, seats } = await createTestFlight({ flightNumber: 'RT-EXP1' });
+      const mockIo = createMockIo();
+      app.set('io', mockIo);
+
+      const ownerRoom = `user:${users.passenger.id}`;
+      const otherRoom = `user:${users.other_passenger.id}`;
+      const flightRoom = `flight:${flight.id}`;
+
+      const holdRes = await request(app)
+        .post('/bookings/hold')
+        .set('Authorization', `Bearer ${tokens.passenger}`)
+        .send({ flight_id: flight.id, seat_id: seats[0].id });
+      expect(holdRes.status).toBe(201);
+      const bookingId = holdRes.body.booking.id;
+
+      // Expire the hold in DB
+      await pool.query("UPDATE booking SET held_until = now() - interval '1 minute' WHERE id = $1", [bookingId]);
+      mockIo.roomEmits.length = 0;
+
+      const cleanedCount = await cleanupExpiredHolds(pool, mockIo);
+      expect(cleanedCount).toBe(1);
+      expect(mockIo.globalEmits).toEqual([]);
+
+      // Seat is freed and booking is cancelled in DB
+      const seatRow = await pool.query('SELECT is_booked FROM seat WHERE id = $1', [seats[0].id]);
+      expect(seatRow.rows[0].is_booked).toBe(false);
+      const bookingRow = await pool.query('SELECT status FROM booking WHERE id = $1', [bookingId]);
+      expect(bookingRow.rows[0].status).toBe('cancelled');
+
+      // seat:released goes ONLY to flight:<id> with public seat counts
+      const releasedEmits = mockIo.roomEmits.filter((e) => e.event === 'seat:released');
+      expect(releasedEmits.length).toBe(1);
+      expect(releasedEmits[0].room).toBe(flightRoom);
+      expect(releasedEmits[0].payload).toEqual({
+        flightId: flight.id,
+        seatId: seats[0].id,
+        status: 'available',
+        availableSeats: 3,
+        totalSeats: 3,
+      });
+      expect(releasedEmits[0].payload.bookingId).toBeUndefined();
+      expect(releasedEmits[0].payload.userId).toBeUndefined();
+
+      // booking:hold_expired goes ONLY to user:<owner>
+      const expiredEmits = mockIo.roomEmits.filter((e) => e.event === 'booking:hold_expired');
+      expect(expiredEmits.length).toBe(1);
+      expect(expiredEmits[0].room).toBe(ownerRoom);
+      expect(expiredEmits[0].payload).toEqual({ bookingId, flightId: flight.id });
+
+      // Unrelated users / ops_feed / security / medical receive nothing
+      expect(mockIo.roomEmits.some((e) => e.room === otherRoom)).toBe(false);
+      expect(mockIo.roomEmits.some((e) => e.room === 'ops_feed')).toBe(false);
+      expect(mockIo.roomEmits.some((e) => e.room === 'role:security')).toBe(false);
+      expect(mockIo.roomEmits.some((e) => e.room === 'role:medical')).toBe(false);
+    });
+
+    test('real Socket.IO: security and medical sockets do NOT receive booking events; admin, ops_manager, ground_crew and owner do', async () => {
+      const { flight, seats } = await createTestFlight({ flightNumber: 'RT-SOCK1' });
+      app.set('io', realIo);
+
+      await new Promise((resolve) => server.listen(0, resolve));
+      const { port } = server.address();
+
+      const connectRole = async (role) => {
+        const client = ioClient(`http://localhost:${port}`, {
+          auth: { token: tokens[role] },
+          transports: ['websocket'],
+        });
+        const events = [];
+        for (const ev of ['booking:created', 'booking:confirmed', 'booking:checked_in', 'booking:cancelled']) {
+          client.on(ev, (payload) => events.push({ event: ev, payload }));
+        }
+        await new Promise((resolve, reject) => {
+          client.on('connect', resolve);
+          client.on('connect_error', reject);
+        });
+        return { client, events };
+      };
+
+      const sockets = {};
+      try {
+        for (const role of ['passenger', 'admin', 'ops_manager', 'ground_crew', 'security', 'medical']) {
+          sockets[role] = await connectRole(role);
+        }
+
+        // Hold + confirm -> booking:confirmed
+        const holdRes = await request(app)
+          .post('/bookings/hold')
+          .set('Authorization', `Bearer ${tokens.passenger}`)
+          .send({ flight_id: flight.id, seat_id: seats[0].id });
+        expect(holdRes.status).toBe(201);
+
+        const confirmRes = await request(app)
+          .post(`/bookings/${holdRes.body.booking.id}/confirm-payment`)
+          .set('Authorization', `Bearer ${tokens.passenger}`)
+          .send({ payment_method: 'mock_card' });
+        expect(confirmRes.status).toBe(200);
+
+        // Check-in -> booking:checked_in
+        const checkInRes = await request(app)
+          .post(`/bookings/${holdRes.body.booking.id}/check-in`)
+          .set('Authorization', `Bearer ${tokens.passenger}`)
+          .send({});
+        expect(checkInRes.status).toBe(200);
+
+        // Cancel -> booking:cancelled
+        const cancelRes = await request(app)
+          .post(`/bookings/${holdRes.body.booking.id}/cancel`)
+          .set('Authorization', `Bearer ${tokens.passenger}`)
+          .send({});
+        expect(cancelRes.status).toBe(200);
+
+        // Direct create -> booking:created
+        const createRes = await request(app)
+          .post('/bookings')
+          .set('Authorization', `Bearer ${tokens.passenger}`)
+          .send({ flight_id: flight.id, seat_id: seats[1].id });
+        expect(createRes.status).toBe(201);
+
+        await new Promise((r) => setTimeout(r, 200));
+
+        const expectedEvents = ['booking:confirmed', 'booking:checked_in', 'booking:cancelled', 'booking:created'];
+        for (const role of ['passenger', 'admin', 'ops_manager', 'ground_crew']) {
+          const received = sockets[role].events.map((e) => e.event);
+          expect(received.slice().sort()).toEqual(expectedEvents.slice().sort());
+        }
+        expect(sockets.security.events).toEqual([]);
+        expect(sockets.medical.events).toEqual([]);
+      } finally {
+        for (const s of Object.values(sockets)) {
+          s.client.disconnect();
+        }
+        await new Promise((resolve) => server.close(resolve));
+      }
     });
 
     test('flight status/gate/cancel events target flight:<id> with public fields only and ops_feed with full payload', async () => {
