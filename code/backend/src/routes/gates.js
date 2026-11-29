@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { pool } from '../db/pool.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
+import { STAFF_ROLES } from '../constants/index.js';
 
 export const gatesRouter = Router();
 
@@ -31,9 +32,8 @@ gatesRouter.post('/', authenticate, requireRole('admin', 'ops_manager'), async (
   }
 });
 
-// GET /gates?airport_id= — public (passengers see gate info on their
-// booking/flight-status screens later).
-gatesRouter.get('/', async (req, res) => {
+// GET /gates?airport_id= — staff, ops_manager, admin.
+gatesRouter.get('/', authenticate, requireRole(...STAFF_ROLES), async (req, res) => {
   const { airport_id } = req.query;
   try {
     const { rows } = await pool.query(

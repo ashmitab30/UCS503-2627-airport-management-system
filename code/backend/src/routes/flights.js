@@ -11,6 +11,7 @@ import { logFlightDelayAndCascade, IATA_REASON_CODES } from '../services/delayCa
 import {
   ADVISORY_LOCK_DOMAINS,
   ADMIN_OPS_ROLES,
+  STAFF_ROLES,
   FLIGHT_STATUSES,
   ALLOWED_STATUS_TRANSITIONS,
 } from '../constants/index.js';
@@ -170,7 +171,7 @@ flightsRouter.post(
 
       const io = getIo(req);
       if (io) {
-        io.emit('flight:created', { flight });
+        io.to('ops_feed').emit('flight:created', { flight });
       }
 
       res.status(201).json({ flight, gate_auto_assigned: !gate_id, turnaround_checklist: checklist });
@@ -238,14 +239,21 @@ flightsRouter.get('/', validate({ query: listFlightsQuerySchema }), async (req, 
   }
 });
 
-// GET /flights/:id — includes turnaround checklist.
-flightsRouter.get('/:id', async (req, res) => {
+// GET /flights/:id — public fields for anonymous/passengers; full object + turnaround checklist for staff/ops/admin.
+flightsRouter.get('/:id', authenticate, async (req, res) => {
   const flightId = parseInt(req.params.id, 10);
   if (isNaN(flightId)) return res.status(400).json({ error: 'Invalid flight ID' });
 
+  const isStaff = Boolean(req.user && STAFF_ROLES.includes(req.user.role));
+
   try {
     const flightResult = await pool.query(
-      `SELECT f.*, g.code AS gate_code, at.model AS aircraft_model, at.size_class,
+      `SELECT f.id, f.flight_number, f.aircraft_type_id, f.origin_id, f.dest_id, f.gate_id,
+              f.scheduled_departure, f.scheduled_arrival,
+              f.estimated_departure, f.estimated_arrival,
+              f.actual_departure, f.actual_arrival,
+              f.status, f.base_price_cents, f.tail_number,
+              g.code AS gate_code, at.model AS aircraft_model, at.size_class,
               origin.code AS origin_code, origin.name AS origin_name,
               dest.code AS dest_code, dest.name AS dest_name
        FROM flight f
@@ -258,6 +266,31 @@ flightsRouter.get('/:id', async (req, res) => {
     );
     if (flightResult.rows.length === 0) return res.status(404).json({ error: 'Flight not found' });
 
+    const row = flightResult.rows[0];
+    if (!isStaff) {
+      const publicFlight = {
+        id: row.id,
+        flight_number: row.flight_number,
+        status: row.status,
+        scheduled_departure: row.scheduled_departure,
+        scheduled_arrival: row.scheduled_arrival,
+        estimated_departure: row.estimated_departure,
+        estimated_arrival: row.estimated_arrival,
+        actual_departure: row.actual_departure,
+        actual_arrival: row.actual_arrival,
+        gate_id: row.gate_id,
+        gate_code: row.gate_code,
+        base_price_cents: row.base_price_cents,
+        aircraft_model: row.aircraft_model,
+        size_class: row.size_class,
+        origin_code: row.origin_code,
+        origin_name: row.origin_name,
+        dest_code: row.dest_code,
+        dest_name: row.dest_name,
+      };
+      return res.json({ flight: publicFlight });
+    }
+
     const checklistResult = await pool.query(
       `SELECT id, step, status, assigned_team, est_duration, actual_duration
        FROM turnaround_checklist WHERE flight_id = $1
@@ -265,7 +298,7 @@ flightsRouter.get('/:id', async (req, res) => {
       [flightId]
     );
 
-    res.json({ flight: flightResult.rows[0], turnaround_checklist: checklistResult.rows });
+    res.json({ flight: row, turnaround_checklist: checklistResult.rows });
   } catch (err) {
     console.error('get flight error:', err.message);
     res.status(500).json({ error: 'Could not fetch flight' });
@@ -370,7 +403,8 @@ flightsRouter.patch(
 
       const io = getIo(req);
       if (io) {
-        io.emit('flight:gate_reassigned', { flightId, gateId });
+        io.to('ops_feed').emit('flight:gate_reassigned', { flightId, gateId });
+        io.to(`flight:${flightId}`).emit('flight:gate_reassigned', { flightId, gateId });
         io.to('ops_feed').emit('flight:gate_changed', { flightId, gateId, gateCode: gate.code });
         io.to(`flight:${flightId}`).emit('flight:gate_changed', { flightId, gateId, gateCode: gate.code });
       }
@@ -487,14 +521,28 @@ flightsRouter.patch(
 
       const io = getIo(req);
       if (io) {
-        io.emit('flight:status_updated', {
+        let gateCode = null;
+        if (updatedFlight.gate_id) {
+          const gRes = await pool.query('SELECT code FROM gate WHERE id = $1', [updatedFlight.gate_id]);
+          gateCode = gRes.rows[0]?.code ?? null;
+        }
+        const publicStatusPayload = {
           flightId,
           status,
           previousStatus: currentStatus,
+          estimated_departure: updatedFlight.estimated_departure,
+          estimated_arrival: updatedFlight.estimated_arrival,
+          gate: gateCode,
+          gate_id: updatedFlight.gate_id,
+        };
+        io.to('ops_feed').emit('flight:status_updated', {
+          ...publicStatusPayload,
           cascade: cascadeReport,
         });
+        io.to(`flight:${flightId}`).emit('flight:status_updated', publicStatusPayload);
         if (status === 'cancelled') {
-          io.emit('flight:cancelled', { flightId, cascade: cascadeReport });
+          io.to('ops_feed').emit('flight:cancelled', { flightId, cascade: cascadeReport });
+          io.to(`flight:${flightId}`).emit('flight:cancelled', { flightId, status: 'cancelled' });
           if (cascadeReport && cascadeReport.bookingsCancelled > 0) {
             for (const b of cancelledBookings.rows) {
               io.to(`user:${b.user_id}`).emit('booking:cancelled', {
@@ -557,8 +605,8 @@ flightsRouter.post(
   }
 );
 
-// GET /flights/:id/delays — authenticated users. Returns delay audit logs for the flight.
-flightsRouter.get('/:id/delays', authenticate, async (req, res) => {
+// GET /flights/:id/delays — staff, ops_manager, admin. Returns delay audit logs for the flight.
+flightsRouter.get('/:id/delays', authenticate, requireRole(...STAFF_ROLES), async (req, res) => {
   const flightId = parseInt(req.params.id, 10);
   if (isNaN(flightId)) return res.status(400).json({ error: 'Invalid flight ID' });
 

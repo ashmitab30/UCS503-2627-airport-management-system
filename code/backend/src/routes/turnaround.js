@@ -3,6 +3,7 @@ import { pool } from '../db/pool.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import { updateTurnaroundStepTiming } from '../services/delayCascadeService.js';
 import { io } from '../index.js';
+import { STAFF_ROLES } from '../constants/index.js';
 
 export const turnaroundRouter = Router();
 
@@ -59,7 +60,7 @@ turnaroundRouter.patch('/:id/status', authenticate, requireRole('ground_crew', '
 // show a bare flight id. Steps come back in their real sequence
 // (deboard -> clean -> fuel -> catering -> board -> pushback).
 // active=true hides flights that have already left, landed or been cancelled.
-turnaroundRouter.get('/', authenticate, async (req, res) => {
+turnaroundRouter.get('/', authenticate, requireRole(...STAFF_ROLES), async (req, res) => {
   const { flight_id, active } = req.query;
   const flightIdNum = flight_id ? parseInt(flight_id, 10) : null;
   if (flight_id && Number.isNaN(flightIdNum)) {

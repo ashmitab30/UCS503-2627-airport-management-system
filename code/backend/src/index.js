@@ -216,14 +216,22 @@ io.on('connection', (socket) => {
   }
 
   socket.on('subscribe_flight', async (flightId) => {
-    if (!flightId) return;
+    const parsedId = typeof flightId === 'number'
+      ? flightId
+      : typeof flightId === 'string' && /^\d+$/.test(flightId.trim())
+      ? Number(flightId.trim())
+      : NaN;
+    if (!Number.isInteger(parsedId) || parsedId <= 0) {
+      socket.emit('subscribe_error', { error: 'flightId must be a positive integer' });
+      return;
+    }
     try {
-      const { rows } = await pool.query('SELECT id FROM flight WHERE id = $1', [flightId]);
+      const { rows } = await pool.query('SELECT id FROM flight WHERE id = $1', [parsedId]);
       if (rows.length > 0) {
-        socket.join(`flight:${flightId}`);
+        socket.join(`flight:${parsedId}`);
       }
     } catch (err) {
-      console.error(`Error subscribing to flight ${flightId}:`, err.message);
+      console.error(`Error subscribing to flight ${parsedId}:`, err.message);
     }
   });
 

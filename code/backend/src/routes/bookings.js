@@ -34,6 +34,20 @@ import { validate, paginationQuerySchema } from '../middleware/validate.js';
 
 const getIo = (req) => req?.app?.get?.('io');
 
+async function getSeatCounts(flightId) {
+  const { rows } = await pool.query(
+    `SELECT COUNT(*)::int AS total_seats,
+            COUNT(*) FILTER (WHERE NOT is_booked)::int AS available_seats
+     FROM seat
+     WHERE flight_id = $1`,
+    [flightId]
+  );
+  return {
+    availableSeats: rows[0]?.available_seats ?? 0,
+    totalSeats: rows[0]?.total_seats ?? 0,
+  };
+}
+
 export const bookingsRouter = Router();
 
 const searchFlightsQuerySchema = paginationQuerySchema().extend({
@@ -171,10 +185,12 @@ bookingsRouter.post(
 
       const io = getIo(req);
       if (io) {
-        io.emit('seat:held', {
+        const counts = await getSeatCounts(flight_id);
+        io.to(`flight:${flight_id}`).emit('seat:held', {
           flightId: flight_id,
           seatId: seat_id,
-          bookingId: result.booking.id,
+          status: 'held',
+          ...counts,
         });
       }
 
@@ -221,10 +237,12 @@ bookingsRouter.post(
 
       const io = getIo(req);
       if (io) {
-        io.emit('booking:confirmed', {
+        const confirmPayload = {
           bookingId: result.booking.id,
           bookingRef: result.booking.booking_ref,
-        });
+        };
+        io.to(`user:${req.user.id}`).emit('booking:confirmed', confirmPayload);
+        io.to('ops_feed').emit('booking:confirmed', confirmPayload);
       }
 
       res.json({
@@ -269,10 +287,19 @@ bookingsRouter.post(
 
       const io = getIo(req);
       if (io) {
-        io.emit('booking:created', {
+        const createdPayload = {
           flightId: flight_id,
           seatId: seat_id,
           bookingId: result.booking.id,
+        };
+        io.to(`user:${req.user.id}`).emit('booking:created', createdPayload);
+        io.to('ops_feed').emit('booking:created', createdPayload);
+        const counts = await getSeatCounts(flight_id);
+        io.to(`flight:${flight_id}`).emit('booking:created', {
+          flightId: flight_id,
+          seatId: seat_id,
+          status: 'confirmed',
+          ...counts,
         });
       }
 
@@ -309,7 +336,8 @@ bookingsRouter.post('/:id/check-in', authenticate, async (req, res) => {
 
     const io = getIo(req);
     if (io) {
-      io.emit('booking:checked_in', { bookingId });
+      io.to(`user:${req.user.id}`).emit('booking:checked_in', { bookingId });
+      io.to('ops_feed').emit('booking:checked_in', { bookingId });
     }
 
     res.json({ booking: result.booking });
@@ -339,7 +367,18 @@ bookingsRouter.post('/:id/cancel', authenticate, async (req, res) => {
 
     const io = getIo(req);
     if (io) {
-      io.emit('booking:cancelled', { bookingId });
+      const ownerId = result.booking?.user_id ?? req.user.id;
+      io.to(`user:${ownerId}`).emit('booking:cancelled', { bookingId });
+      io.to('ops_feed').emit('booking:cancelled', { bookingId });
+      if (result.booking?.flight_id) {
+        const counts = await getSeatCounts(result.booking.flight_id);
+        io.to(`flight:${result.booking.flight_id}`).emit('booking:cancelled', {
+          flightId: result.booking.flight_id,
+          seatId: result.booking.seat_id,
+          status: 'cancelled',
+          ...counts,
+        });
+      }
     }
 
     res.json({ booking: result.booking, refund: result.refund });
@@ -585,14 +624,24 @@ bookingsRouter.get('/:id', authenticate, async (req, res) => {
   }
 });
 
-function emitAssistanceEvent(req, eventName, payload) {
+async function emitAssistanceEvent(req, eventName, payload) {
   const io = getIo(req);
   if (!io) return;
   for (const role of ['ground_crew', 'medical', 'ops_manager', 'admin']) {
     io.to(`role:${role}`).emit(eventName, payload);
   }
   io.to('ops_feed').emit(eventName, payload);
-  io.emit(eventName, payload);
+  const bookingId = payload?.request?.booking_id;
+  if (bookingId) {
+    try {
+      const { rows } = await pool.query('SELECT user_id FROM booking WHERE id = $1', [bookingId]);
+      if (rows.length > 0 && rows[0].user_id) {
+        io.to(`user:${rows[0].user_id}`).emit(eventName, payload);
+      }
+    } catch {
+      // best-effort user room emit
+    }
+  }
 }
 
 const createAssistanceSchema = z.object({
@@ -661,7 +710,7 @@ bookingsRouter.post(
       // Recompute boarding group if booking is already checked in
       await recomputeBoardingGroup(bookingId, pool);
 
-      emitAssistanceEvent(req, 'assistance:created', { request });
+      await emitAssistanceEvent(req, 'assistance:created', { request });
 
       res.status(201).json({ request });
     } catch (err) {
@@ -709,7 +758,7 @@ const handleCancelAssistance = async (req, res) => {
     // Recompute boarding group for the booking (if checked in)
     await recomputeBoardingGroup(ar.booking_id, pool);
 
-    emitAssistanceEvent(req, 'assistance:cancelled', { request });
+    await emitAssistanceEvent(req, 'assistance:cancelled', { request });
 
     res.json({ message: 'Assistance request cancelled successfully', request });
   } catch (err) {
@@ -942,7 +991,7 @@ bookingsRouter.patch(
         await recomputeBoardingGroup(current.booking_id, pool);
       }
 
-      emitAssistanceEvent(req, 'assistance:updated', { request: updated });
+      await emitAssistanceEvent(req, 'assistance:updated', { request: updated });
 
       res.json({ request: updated });
     } catch (err) {
@@ -998,7 +1047,7 @@ bookingsRouter.patch(
       );
 
       const updated = rows[0];
-      emitAssistanceEvent(req, 'assistance:updated', { request: updated });
+      await emitAssistanceEvent(req, 'assistance:updated', { request: updated });
 
       res.json({ request: updated, assigned_staff: staffRows[0] });
     } catch (err) {

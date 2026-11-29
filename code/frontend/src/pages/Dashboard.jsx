@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import { apiFetch } from '../api/client.js';
 import { styles, colors, statusBadgeStyle } from '../styles.js';
-import { LiveStatusPill } from '../context/SocketContext.jsx';
+import { useSocket, LiveStatusPill } from '../context/SocketContext.jsx';
 import { TurnaroundBoard } from './OpsCore.jsx';
 import AssistanceQueue from './AssistanceQueue.jsx';
 import EmergencyBoard from './EmergencyBoard.jsx';
@@ -23,6 +23,7 @@ const STAFF_ROLES = ['ground_crew', 'security', 'medical', 'ops_manager', 'admin
 
 export default function Dashboard() {
   const { user, token, logout } = useAuth();
+  const { socket } = useSocket() || {};
   const navigate = useNavigate();
 
   // Live Zulu Dispatch Time
@@ -63,8 +64,9 @@ export default function Dashboard() {
 
   // Passenger data
   const [recentBooking, setRecentBooking] = useState(null);
-  useEffect(() => {
-    if (user?.role === 'passenger' && token) {
+  const userRole = user?.role;
+  const loadRecentBooking = useCallback(() => {
+    if (userRole === 'passenger' && token) {
       apiFetch('/bookings/mine', { token })
         .then((data) => {
           if (data.bookings && data.bookings.length > 0) {
@@ -73,7 +75,33 @@ export default function Dashboard() {
         })
         .catch(() => { });
     }
-  }, [user, token]);
+  }, [userRole, token]);
+
+  useEffect(() => {
+    loadRecentBooking();
+  }, [loadRecentBooking]);
+
+  useEffect(() => {
+    if (!socket || user?.role !== 'passenger' || !recentBooking?.flight_id) return;
+    const fId = recentBooking.flight_id;
+    const subscribe = () => socket.emit('subscribe_flight', fId);
+
+    subscribe();
+    socket.on('connect', subscribe);
+    socket.on('flight:status_updated', loadRecentBooking);
+    socket.on('flight:delayed', loadRecentBooking);
+    socket.on('flight:gate_changed', loadRecentBooking);
+    socket.on('booking:cancelled', loadRecentBooking);
+
+    return () => {
+      socket.emit('unsubscribe_flight', fId);
+      socket.off('connect', subscribe);
+      socket.off('flight:status_updated', loadRecentBooking);
+      socket.off('flight:delayed', loadRecentBooking);
+      socket.off('flight:gate_changed', loadRecentBooking);
+      socket.off('booking:cancelled', loadRecentBooking);
+    };
+  }, [socket, user?.role, recentBooking?.flight_id, loadRecentBooking]);
 
   if (!user) return null;
 

@@ -4,7 +4,7 @@ import { pool } from '../db/pool.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import { checkResourceConflict } from '../services/resourceConflict.js';
 import { hasDeparted } from '../services/flightTime.js';
-import { ADVISORY_LOCK_DOMAINS, ADMIN_OPS_ROLES } from '../constants/index.js';
+import { ADVISORY_LOCK_DOMAINS, ADMIN_OPS_ROLES, STAFF_ROLES } from '../constants/index.js';
 import { validate, paginationQuerySchema } from '../middleware/validate.js';
 
 export const resourceAssignmentsRouter = Router();
@@ -123,10 +123,11 @@ const listResourceAssignmentsSchema = paginationQuerySchema().extend({
   flight_id: z.string().optional(),
 });
 
-// GET /resource-assignments?resource_id=&flight_id=&limit=&offset=
+// GET /resource-assignments?resource_id=&flight_id=&limit=&offset= — staff, ops_manager, admin.
 resourceAssignmentsRouter.get(
   '/',
   authenticate,
+  requireRole(...STAFF_ROLES),
   validate({ query: listResourceAssignmentsSchema }),
   async (req, res) => {
     const { resource_id, flight_id, limit, offset } = req.query;
