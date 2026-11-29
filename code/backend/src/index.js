@@ -7,9 +7,12 @@ import { Server } from 'socket.io';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import 'dotenv/config';
 
 import { pool } from './db/pool.js';
+import { getPendingMigrations } from './db/migrations.js';
 import { healthRouter } from './routes/health.js';
 import { authRouter } from './routes/auth.js';
 import { employeesRouter } from './routes/employees.js';
@@ -247,30 +250,52 @@ io.on('connection', (socket) => {
 
 export { app };
 
+const __filename = fileURLToPath(import.meta.url);
+const isDirectRun = Boolean(
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename)
+);
+
 const PORT = process.env.PORT || 4000;
-if (process.env.NODE_ENV !== 'test') {
-  server.listen(PORT, () => {
-    console.log(`Airport Management backend listening on port ${PORT}`);
-  });
-
-  let holdCleanupInFlight = false;
-  const holdCleanupInterval = setInterval(async () => {
-    if (holdCleanupInFlight) return;
-    holdCleanupInFlight = true;
+if (process.env.NODE_ENV !== 'test' && isDirectRun) {
+  (async () => {
     try {
-      await cleanupExpiredHolds(pool, io);
+      const pending = await getPendingMigrations(pool);
+      if (pending.length > 0) {
+        console.error(
+          `Database is out of date. Run: npm run migrate\nPending migrations:\n  - ${pending.join('\n  - ')}`
+        );
+        await pool.end();
+        process.exit(1);
+      }
     } catch (err) {
-      console.error('Error cleaning up expired holds:', err.message);
-    } finally {
-      holdCleanupInFlight = false;
+      console.error('FATAL: Failed to verify database migrations on startup:', err.message);
+      await pool.end();
+      process.exit(1);
     }
-  }, 60_000);
-  holdCleanupInterval.unref?.();
 
-  const stopHoldCleanup = () => {
-    clearInterval(holdCleanupInterval);
-  };
-  server.on('close', stopHoldCleanup);
-  process.on('SIGTERM', stopHoldCleanup);
-  process.on('SIGINT', stopHoldCleanup);
+    server.listen(PORT, () => {
+      console.log(`Airport Management backend listening on port ${PORT}`);
+    });
+
+    let holdCleanupInFlight = false;
+    const holdCleanupInterval = setInterval(async () => {
+      if (holdCleanupInFlight) return;
+      holdCleanupInFlight = true;
+      try {
+        await cleanupExpiredHolds(pool, io);
+      } catch (err) {
+        console.error('Error cleaning up expired holds:', err.message);
+      } finally {
+        holdCleanupInFlight = false;
+      }
+    }, 60_000);
+    holdCleanupInterval.unref?.();
+
+    const stopHoldCleanup = () => {
+      clearInterval(holdCleanupInterval);
+    };
+    server.on('close', stopHoldCleanup);
+    process.on('SIGTERM', stopHoldCleanup);
+    process.on('SIGINT', stopHoldCleanup);
+  })();
 }
