@@ -165,6 +165,11 @@ export default function MyFlights({
       loadBookings();
       loadConnections();
     };
+    const onHoldExpired = () => {
+      setActionMessage('A held booking expired and its seat was released.');
+      onEvent();
+    };
+    socket.on('booking:hold_expired', onHoldExpired);
     socket.on('booking:cancelled', onEvent);
     socket.on('flight:delayed', onEvent);
     socket.on('delay:cascade', onEvent);
@@ -178,6 +183,7 @@ export default function MyFlights({
     socket.on('assistance:cancelled', onEvent);
 
     return () => {
+      socket.off('booking:hold_expired', onHoldExpired);
       socket.off('booking:cancelled', onEvent);
       socket.off('flight:delayed', onEvent);
       socket.off('delay:cascade', onEvent);

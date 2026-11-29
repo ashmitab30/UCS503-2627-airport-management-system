@@ -105,20 +105,65 @@ export async function searchFlights(
 }
 
 /**
- * Releases any expired seat holds (held_until < now()).
+ * Emits seat:released (to flight:<id>) and booking:hold_expired (to user:<owner>)
+ * for expired holds. Must only be called after the DB changes have been committed.
  */
-export async function cleanupExpiredHolds(dbClient = pool) {
+export async function emitExpiredHoldEvents(expiredHolds, io, dbClient = pool) {
+  if (!io || !expiredHolds) return;
+  const { expiredBookings = [], releasedSeatIds = [] } = expiredHolds;
+  if (expiredBookings.length === 0) return;
+
+  const releasedSet = new Set(releasedSeatIds);
+  const countsByFlight = new Map();
+
+  for (const b of expiredBookings) {
+    if (b.seat_id && b.flight_id && releasedSet.has(b.seat_id)) {
+      let counts = countsByFlight.get(b.flight_id);
+      if (!counts) {
+        const { rows } = await dbClient.query(
+          `SELECT COUNT(*)::int AS total_seats,
+                  COUNT(*) FILTER (WHERE NOT is_booked)::int AS available_seats
+           FROM seat
+           WHERE flight_id = $1`,
+          [b.flight_id]
+        );
+        counts = {
+          availableSeats: rows[0]?.available_seats ?? 0,
+          totalSeats: rows[0]?.total_seats ?? 0,
+        };
+        countsByFlight.set(b.flight_id, counts);
+      }
+
+      io.to(`flight:${b.flight_id}`).emit('seat:released', {
+        flightId: b.flight_id,
+        seatId: b.seat_id,
+        status: 'available',
+        ...counts,
+      });
+    }
+
+    if (b.user_id) {
+      io.to(`user:${b.user_id}`).emit('booking:hold_expired', {
+        bookingId: b.id,
+        flightId: b.flight_id,
+      });
+    }
+  }
+}
+
+async function releaseExpiredHolds(dbClient = pool) {
   const { rows: expiredBookings } = await dbClient.query(
     `UPDATE booking
      SET status = 'cancelled'
      WHERE status = 'held' AND held_until < now()
-     RETURNING id, seat_id, flight_id`
+     RETURNING id, user_id, flight_id, seat_id`
   );
 
+  let releasedSeatIds = [];
   if (expiredBookings.length > 0) {
     const seatIds = expiredBookings.map((b) => b.seat_id).filter(Boolean);
     if (seatIds.length > 0) {
-      await dbClient.query(
+      const { rows: freedSeats } = await dbClient.query(
         `UPDATE seat SET is_booked = false
          WHERE id = ANY($1::int[])
            AND NOT EXISTS (
@@ -126,13 +171,27 @@ export async function cleanupExpiredHolds(dbClient = pool) {
              WHERE seat_id = seat.id
                AND (status IN ('confirmed', 'checked_in', 'boarded')
                     OR (status = 'held' AND held_until >= now()))
-           )`,
+           )
+         RETURNING id`,
         [seatIds]
       );
+      releasedSeatIds = freedSeats.map((s) => s.id);
     }
   }
 
-  return expiredBookings.length;
+  return { expiredBookings, releasedSeatIds };
+}
+
+/**
+ * Releases any expired seat holds (held_until < now()).
+ * When io is provided (non-transactional callers), emits seat:released and booking:hold_expired.
+ */
+export async function cleanupExpiredHolds(dbClient = pool, io = null) {
+  const expiredHolds = await releaseExpiredHolds(dbClient);
+  if (io && expiredHolds.expiredBookings.length > 0) {
+    await emitExpiredHoldEvents(expiredHolds, io, dbClient);
+  }
+  return expiredHolds.expiredBookings.length;
 }
 
 /**
@@ -289,7 +348,8 @@ export async function assertNoPassengerConflict(client, userId, flightId, exclud
  */
 export async function holdSeat(
   { userId, flightId, seatId, assistanceType, assistanceNotes, passengerDetails },
-  dbClient = null
+  dbClient = null,
+  io = null
 ) {
   const client = dbClient || (await pool.connect());
   const ownsClient = !dbClient;
@@ -302,8 +362,8 @@ export async function holdSeat(
       userId,
     ]);
 
-    // Clean up expired holds first
-    await cleanupExpiredHolds(client);
+    // Clean up expired holds first (emit only after COMMIT)
+    const expiredHolds = await releaseExpiredHolds(client);
 
     // Lock seat row FOR UPDATE
     const seatResult = await client.query(
@@ -393,7 +453,10 @@ export async function holdSeat(
       assistance = aRes.rows[0];
     }
 
-    if (ownsClient) await client.query('COMMIT');
+    if (ownsClient) {
+      await client.query('COMMIT');
+      await emitExpiredHoldEvents(expiredHolds, io);
+    }
 
     const heldUntilDate = new Date(booking.held_until);
     const remainingSeconds = Math.max(0, Math.floor((heldUntilDate.getTime() - Date.now()) / 1000));
@@ -407,6 +470,7 @@ export async function holdSeat(
         remaining_seconds: remainingSeconds,
       },
       assistance,
+      ...(ownsClient ? {} : { expiredHolds }),
     };
   } catch (err) {
     if (ownsClient) await client.query('ROLLBACK');
@@ -540,7 +604,7 @@ export async function confirmHeldBooking({ bookingId, userId, paymentMethod = 'm
 /**
  * Direct all-in-one booking execution (backward compatible with Step 0).
  */
-export async function executeBooking(params, dbClient = null) {
+export async function executeBooking(params, dbClient = null, io = null) {
   const client = dbClient || (await pool.connect());
   const ownsClient = !dbClient;
 
@@ -562,7 +626,10 @@ export async function executeBooking(params, dbClient = null) {
       return confirmRes;
     }
 
-    if (ownsClient) await client.query('COMMIT');
+    if (ownsClient) {
+      await client.query('COMMIT');
+      await emitExpiredHoldEvents(holdRes.expiredHolds, io);
+    }
 
     return {
       ok: true,
