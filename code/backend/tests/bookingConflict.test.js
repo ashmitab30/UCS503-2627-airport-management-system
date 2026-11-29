@@ -181,10 +181,11 @@ describe('Passenger Booking Integrity: Duplicate & Time Conflict Prevention', ()
     expect(resDirect.status).toBe(409);
     expect(resDirect.body.code).toBe('DUPLICATE_BOOKING');
 
-    // 4. confirmHeldBooking path: if a held booking exists alongside another active booking on same flight,
-    // confirm-payment rejects with 409 DUPLICATE_BOOKING
+    // 4. confirmHeldBooking path: if a held booking exists alongside another active booking on same flight
+    // for the SAME traveller (same email), confirm-payment rejects with 409 DUPLICATE_BOOKING
     const pRes = await pool.query(
-      "INSERT INTO passenger (name, email) VALUES ('Dup', 'dup@example.com') RETURNING id"
+      'INSERT INTO passenger (name, email) VALUES ($1, $2) RETURNING id',
+      [user1.name, user1.email]
     );
     const heldRow = await pool.query(
       `INSERT INTO booking (user_id, flight_id, seat_id, passenger_id, price_cents, status, booking_ref, held_until)
@@ -199,6 +200,39 @@ describe('Passenger Booking Integrity: Duplicate & Time Conflict Prevention', ()
     expect(resConfirm.status).toBe(409);
     expect(resConfirm.body.code).toBe('DUPLICATE_BOOKING');
     expect(resConfirm.body.conflicting_flight_number).toBe('TST-DUP1');
+    expect(resConfirm.body.error).toBe(`${user1.name} already has a booking on flight TST-DUP1.`);
+  });
+
+  test('confirm-payment succeeds on same flight and same account when held booking is for a DIFFERENT traveller', async () => {
+    const { flight, seats } = await createFlightWithSeats({
+      flightNumber: 'TST-DIFF1',
+      originId: airports.DEL.id,
+      destId: airports.BOM.id,
+      depHoursFromNow: 52,
+      arrHoursFromNow: 54,
+    });
+
+    const res1 = await request(app)
+      .post('/bookings')
+      .set('Authorization', `Bearer ${user1Token}`)
+      .send({ flight_id: flight.id, seat_id: seats[0].id });
+    expect(res1.status).toBe(201);
+
+    const pRes = await pool.query(
+      "INSERT INTO passenger (name, email) VALUES ('Other Traveller', 'other.confirm@example.com') RETURNING id"
+    );
+    const heldRow = await pool.query(
+      `INSERT INTO booking (user_id, flight_id, seat_id, passenger_id, price_cents, status, booking_ref, held_until)
+       VALUES ($1, $2, $3, $4, 5000, 'held', 'BKDIFF01', now() + INTERVAL '10 minutes')
+       RETURNING id`,
+      [user1.id, flight.id, seats[1].id, pRes.rows[0].id]
+    );
+    const resConfirm = await request(app)
+      .post(`/bookings/${heldRow.rows[0].id}/confirm-payment`)
+      .set('Authorization', `Bearer ${user1Token}`)
+      .send({ payment_method: 'mock_card' });
+    expect(resConfirm.status).toBe(200);
+    expect(resConfirm.body.booking.status).toBe('confirmed');
   });
 
   test('rejects overlapping flight windows with 409 TIME_CONFLICT (including estimated times fallback)', async () => {
@@ -445,5 +479,184 @@ describe('Passenger Booking Integrity: Duplicate & Time Conflict Prevention', ()
     );
     expect(overlapSuccesses.length).toBe(1);
     expect(overlapConflicts.length).toBe(1);
+  });
+
+  test('allows same account to book two different travellers on the same flight (hold, confirm, and direct)', async () => {
+    const { flight, seats } = await createFlightWithSeats({
+      flightNumber: 'TST-FAM1',
+      originId: airports.DEL.id,
+      destId: airports.BOM.id,
+      depHoursFromNow: 130,
+      arrHoursFromNow: 132,
+      seatCount: 4,
+    });
+
+    // Direct booking for Traveller A
+    const directA = await request(app)
+      .post('/bookings')
+      .set('Authorization', `Bearer ${user1Token}`)
+      .send({
+        flight_id: flight.id,
+        seat_id: seats[0].id,
+        passenger: { name: 'Alice Family', email: 'alice.family@example.com' },
+      });
+    expect(directA.status).toBe(201);
+
+    // Hold + confirm for Traveller B on the SAME account and SAME flight
+    const holdB = await request(app)
+      .post('/bookings/hold')
+      .set('Authorization', `Bearer ${user1Token}`)
+      .send({
+        flight_id: flight.id,
+        seat_id: seats[1].id,
+        passenger: { name: 'Bob Family', email: 'bob.family@example.com' },
+      });
+    expect(holdB.status).toBe(201);
+
+    const confirmB = await request(app)
+      .post(`/bookings/${holdB.body.booking.id}/confirm-payment`)
+      .set('Authorization', `Bearer ${user1Token}`)
+      .send({ payment_method: 'mock_card' });
+    expect(confirmB.status).toBe(200);
+    expect(confirmB.body.booking.status).toBe('confirmed');
+
+    // Direct booking for Traveller C on the SAME account and SAME flight
+    const directC = await request(app)
+      .post('/bookings')
+      .set('Authorization', `Bearer ${user1Token}`)
+      .send({
+        flight_id: flight.id,
+        seat_id: seats[2].id,
+        passenger: { name: 'Carol Family', email: 'carol.family@example.com' },
+      });
+    expect(directC.status).toBe(201);
+  });
+
+  test('allows different travellers from the same account on overlapping flights', async () => {
+    const f1 = await createFlightWithSeats({
+      flightNumber: 'TST-OVLT1',
+      originId: airports.DEL.id,
+      destId: airports.BOM.id,
+      depHoursFromNow: 140,
+      arrHoursFromNow: 142,
+    });
+    const f2 = await createFlightWithSeats({
+      flightNumber: 'TST-OVLT2',
+      originId: airports.BLR.id,
+      destId: airports.MAA.id,
+      depHoursFromNow: 141,
+      arrHoursFromNow: 143,
+    });
+
+    const bookA = await request(app)
+      .post('/bookings')
+      .set('Authorization', `Bearer ${user1Token}`)
+      .send({
+        flight_id: f1.flight.id,
+        seat_id: f1.seats[0].id,
+        passenger: { name: 'Traveller One', email: 'trav1.ovl@example.com' },
+      });
+    expect(bookA.status).toBe(201);
+
+    const bookB = await request(app)
+      .post('/bookings')
+      .set('Authorization', `Bearer ${user1Token}`)
+      .send({
+        flight_id: f2.flight.id,
+        seat_id: f2.seats[0].id,
+        passenger: { name: 'Traveller Two', email: 'trav2.ovl@example.com' },
+      });
+    expect(bookB.status).toBe(201);
+  });
+
+  test('treats email case differences as the same traveller and names the traveller in the error', async () => {
+    const f1 = await createFlightWithSeats({
+      flightNumber: 'TST-CASE1',
+      originId: airports.DEL.id,
+      destId: airports.BOM.id,
+      depHoursFromNow: 150,
+      arrHoursFromNow: 152,
+      seatCount: 3,
+    });
+
+    const first = await request(app)
+      .post('/bookings')
+      .set('Authorization', `Bearer ${user1Token}`)
+      .send({
+        flight_id: f1.flight.id,
+        seat_id: f1.seats[0].id,
+        passenger: { name: 'Priya Sharma', email: 'Priya.Sharma@Example.COM' },
+      });
+    expect(first.status).toBe(201);
+
+    // Same traveller with lower-cased email -> 409 DUPLICATE_BOOKING naming Priya Sharma
+    const dup = await request(app)
+      .post('/bookings/hold')
+      .set('Authorization', `Bearer ${user1Token}`)
+      .send({
+        flight_id: f1.flight.id,
+        seat_id: f1.seats[1].id,
+        passenger: { name: 'Priya Sharma', email: 'priya.sharma@example.com' },
+      });
+    expect(dup.status).toBe(409);
+    expect(dup.body.code).toBe('DUPLICATE_BOOKING');
+    expect(dup.body.conflicting_flight_number).toBe('TST-CASE1');
+    expect(dup.body.error).toBe('Priya Sharma already has a booking on flight TST-CASE1.');
+  });
+
+  test('concurrent requests on same account: same traveller (mixed case) is serialized, different travellers both succeed', async () => {
+    const f1 = await createFlightWithSeats({
+      flightNumber: 'TST-CONC4',
+      originId: airports.DEL.id,
+      destId: airports.BOM.id,
+      depHoursFromNow: 160,
+      arrHoursFromNow: 162,
+      seatCount: 5,
+    });
+
+    const sameTravellerResults = await Promise.all([
+      request(app)
+        .post('/bookings')
+        .set('Authorization', `Bearer ${user1Token}`)
+        .send({
+          flight_id: f1.flight.id,
+          seat_id: f1.seats[0].id,
+          passenger: { name: 'Same Trav', email: 'Same.Trav@Example.com' },
+        }),
+      request(app)
+        .post('/bookings/hold')
+        .set('Authorization', `Bearer ${user1Token}`)
+        .send({
+          flight_id: f1.flight.id,
+          seat_id: f1.seats[1].id,
+          passenger: { name: 'Same Trav', email: 'same.trav@example.com' },
+        }),
+    ]);
+
+    expect(sameTravellerResults.filter((r) => r.status === 201).length).toBe(1);
+    expect(
+      sameTravellerResults.filter((r) => r.status === 409 && r.body.code === 'DUPLICATE_BOOKING').length
+    ).toBe(1);
+
+    const diffTravellerResults = await Promise.all([
+      request(app)
+        .post('/bookings')
+        .set('Authorization', `Bearer ${user1Token}`)
+        .send({
+          flight_id: f1.flight.id,
+          seat_id: f1.seats[2].id,
+          passenger: { name: 'Diff One', email: 'diff.one@example.com' },
+        }),
+      request(app)
+        .post('/bookings')
+        .set('Authorization', `Bearer ${user1Token}`)
+        .send({
+          flight_id: f1.flight.id,
+          seat_id: f1.seats[3].id,
+          passenger: { name: 'Diff Two', email: 'diff.two@example.com' },
+        }),
+    ]);
+
+    expect(diffTravellerResults.every((r) => r.status === 201)).toBe(true);
   });
 });
