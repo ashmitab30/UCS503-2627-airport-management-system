@@ -159,4 +159,67 @@ describe('Booking conflict error banners in BookFlight and MyFlights', () => {
       expect(alert.textContent).toContain('already have an active booking');
     });
   });
+
+  it('BookFlight shows traveller-named DUPLICATE_BOOKING message in the error banner', async () => {
+    const futureDep = new Date(Date.now() + 48 * 3600_000).toISOString();
+    const futureArr = new Date(Date.now() + 50 * 3600_000).toISOString();
+
+    const conflictErr = new Error('Priya Sharma already has a booking on flight 6E-202.');
+    conflictErr.status = 409;
+    conflictErr.detail = {
+      error: 'Priya Sharma already has a booking on flight 6E-202.',
+      code: 'DUPLICATE_BOOKING',
+      conflicting_flight_number: '6E-202',
+    };
+
+    apiFetch.mockImplementation((path) => {
+      if (path.startsWith('/airports')) {
+        return Promise.resolve({ airports: [] });
+      }
+      if (path.startsWith('/bookings/search-flights')) {
+        return Promise.resolve({
+          flights: [
+            {
+              id: 10,
+              flight_number: '6E-202',
+              origin_code: 'DEL',
+              dest_code: 'BOM',
+              scheduled_departure: futureDep,
+              scheduled_arrival: futureArr,
+              status: 'scheduled',
+              has_departed: false,
+              economy_price_cents: 500000,
+              fare_cents: 500000,
+            },
+          ],
+        });
+      }
+      if (path === '/bookings/flights/10/seats') {
+        return Promise.resolve({
+          seats: [
+            { id: 101, seat_number: '1A', class: 'economy', is_available: true, price_cents: 500000 },
+          ],
+        });
+      }
+      if (path === '/bookings/hold') {
+        return Promise.reject(conflictErr);
+      }
+      return Promise.resolve({});
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/book?origin=DEL&dest=BOM']}>
+        <BookFlight />
+      </MemoryRouter>
+    );
+
+    const selectBtn = await screen.findByRole('button', { name: /select flight 6e-202/i });
+    fireEvent.click(selectBtn);
+
+    const holdBtn = await screen.findByRole('button', { name: /hold seat & continue/i });
+    fireEvent.click(holdBtn);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Priya Sharma already has a booking on flight 6E-202.');
+  });
 });

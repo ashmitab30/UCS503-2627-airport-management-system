@@ -195,6 +195,44 @@ export async function cleanupExpiredHolds(dbClient = pool, io = null) {
 }
 
 /**
+ * Normalizes a traveller email for conflict checks and advisory locking.
+ */
+function normalizeTravellerEmail(email) {
+  return String(email || '').trim().toLowerCase();
+}
+
+/**
+ * Deterministic 32-bit signed integer hash (FNV-1a) for pg_advisory_xact_lock(domain, key).
+ */
+function hashTravellerEmail(email) {
+  const normalized = normalizeTravellerEmail(email);
+  let hash = 2166136261;
+  for (let i = 0; i < normalized.length; i += 1) {
+    hash ^= normalized.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash | 0;
+}
+
+/**
+ * Resolves the traveller's normalized email and display name from passengerDetails or user account.
+ */
+async function resolveTravellerIdentity(client, userId, passengerDetails = null) {
+  const rawEmail = passengerDetails?.email ? String(passengerDetails.email).trim() : '';
+  const rawName = passengerDetails?.name ? String(passengerDetails.name).trim() : '';
+  if (rawEmail && rawName) {
+    return { email: normalizeTravellerEmail(rawEmail), name: rawName };
+  }
+
+  const uRes = await client.query('SELECT name, email FROM "user" WHERE id = $1', [userId]);
+  const user = uRes.rows[0];
+  return {
+    email: normalizeTravellerEmail(rawEmail || user?.email || ''),
+    name: rawName || user?.name || rawEmail || 'Passenger',
+  };
+}
+
+/**
  * Helper to resolve or create a passenger record.
  */
 async function resolvePassengerId(client, userId, passengerDetails) {
@@ -204,8 +242,8 @@ async function resolvePassengerId(client, userId, passengerDetails) {
        VALUES ($1, $2, $3, $4, $5, $6)
        RETURNING id`,
       [
-        passengerDetails.name,
-        passengerDetails.email,
+        passengerDetails.name.trim(),
+        normalizeTravellerEmail(passengerDetails.email),
         passengerDetails.phone || null,
         passengerDetails.passport_number || null,
         passengerDetails.nationality || null,
@@ -221,23 +259,39 @@ async function resolvePassengerId(client, userId, passengerDetails) {
     `INSERT INTO passenger (name, email)
      VALUES ($1, $2)
      RETURNING id`,
-    [user.name, user.email]
+    [user.name, normalizeTravellerEmail(user.email)]
   );
   return pRes.rows[0].id;
 }
 
 /**
- * Ensures the user has no duplicate or time-conflicting active booking
- * for the target flight. Must be called inside a transaction holding
- * pg_advisory_xact_lock(ADVISORY_LOCK_DOMAINS.PASSENGER_BOOKING, userId).
+ * Ensures the traveller (identified by trimmed, lower-cased passenger.email) has no
+ * duplicate or time-conflicting active booking for the target flight.
+ * Must be called inside a transaction holding
+ * pg_advisory_xact_lock(ADVISORY_LOCK_DOMAINS.PASSENGER_BOOKING, hashTravellerEmail(email)).
  *
  * @param {import('pg').PoolClient} client
- * @param {number} userId
+ * @param {{ email: string, name?: string } | string | number} travellerOrUserId
  * @param {number} flightId
  * @param {number|null} [excludeBookingId=null] - Booking ID to exclude (when confirming an existing hold)
  * @returns {Promise<{ ok: true } | { ok: false, status: number, code?: string, error: string, conflicting_flight_number?: string }>}
  */
-export async function assertNoPassengerConflict(client, userId, flightId, excludeBookingId = null) {
+export async function assertNoPassengerConflict(client, travellerOrUserId, flightId, excludeBookingId = null) {
+  let travellerEmail;
+  let travellerName;
+
+  if (typeof travellerOrUserId === 'number') {
+    const identity = await resolveTravellerIdentity(client, travellerOrUserId, null);
+    travellerEmail = identity.email;
+    travellerName = identity.name;
+  } else if (typeof travellerOrUserId === 'string') {
+    travellerEmail = normalizeTravellerEmail(travellerOrUserId);
+    travellerName = travellerEmail;
+  } else {
+    travellerEmail = normalizeTravellerEmail(travellerOrUserId?.email);
+    travellerName = (travellerOrUserId?.name && String(travellerOrUserId.name).trim()) || travellerEmail;
+  }
+
   const targetRes = await client.query(
     `SELECT f.id, f.flight_number, f.origin_id, f.dest_id,
             f.scheduled_departure, f.scheduled_arrival,
@@ -266,15 +320,16 @@ export async function assertNoPassengerConflict(client, userId, flightId, exclud
             f.estimated_departure, f.estimated_arrival,
             COALESCE(dest.min_connection_minutes, 60) AS dest_mct
      FROM booking b
+     JOIN passenger p ON p.id = b.passenger_id
      JOIN flight f ON f.id = b.flight_id
      LEFT JOIN airport dest ON dest.id = f.dest_id
-     WHERE b.user_id = $1
+     WHERE LOWER(BTRIM(p.email)) = $1
        AND ($2::int IS NULL OR b.id <> $2)
        AND (
          b.status IN ('confirmed', 'checked_in', 'boarded')
          OR (b.status = 'held' AND (b.held_until IS NULL OR b.held_until >= now()))
        )`,
-    [userId, excludeBookingId]
+    [travellerEmail, excludeBookingId]
   );
 
   const duplicate = activeRes.rows.find((b) => b.flight_id === flightId);
@@ -283,7 +338,7 @@ export async function assertNoPassengerConflict(client, userId, flightId, exclud
       ok: false,
       status: 409,
       code: 'DUPLICATE_BOOKING',
-      error: `You already have an active booking on flight ${duplicate.flight_number}.`,
+      error: `${travellerName} already has a booking on flight ${duplicate.flight_number}.`,
       conflicting_flight_number: duplicate.flight_number,
     };
   }
@@ -305,7 +360,7 @@ export async function assertNoPassengerConflict(client, userId, flightId, exclud
           ok: false,
           status: 409,
           code: 'TIME_CONFLICT',
-          error: `Flight ${target.flight_number} conflicts with your booking on flight ${existing.flight_number} (minimum connection time is ${mct} minutes).`,
+          error: `Flight ${target.flight_number} conflicts with ${travellerName}'s booking on flight ${existing.flight_number} (minimum connection time is ${mct} minutes).`,
           conflicting_flight_number: existing.flight_number,
         };
       }
@@ -321,7 +376,7 @@ export async function assertNoPassengerConflict(client, userId, flightId, exclud
           ok: false,
           status: 409,
           code: 'TIME_CONFLICT',
-          error: `Flight ${target.flight_number} conflicts with your booking on flight ${existing.flight_number} (minimum connection time is ${mct} minutes).`,
+          error: `Flight ${target.flight_number} conflicts with ${travellerName}'s booking on flight ${existing.flight_number} (minimum connection time is ${mct} minutes).`,
           conflicting_flight_number: existing.flight_number,
         };
       }
@@ -334,7 +389,7 @@ export async function assertNoPassengerConflict(client, userId, flightId, exclud
         ok: false,
         status: 409,
         code: 'TIME_CONFLICT',
-        error: `Flight ${target.flight_number} overlaps with your existing booking on flight ${existing.flight_number}.`,
+        error: `Flight ${target.flight_number} overlaps with ${travellerName}'s existing booking on flight ${existing.flight_number}.`,
         conflicting_flight_number: existing.flight_number,
       };
     }
@@ -357,9 +412,11 @@ export async function holdSeat(
   try {
     if (ownsClient) await client.query('BEGIN');
 
+    const traveller = await resolveTravellerIdentity(client, userId, passengerDetails);
+
     await client.query('SELECT pg_advisory_xact_lock($1, $2)', [
       ADVISORY_LOCK_DOMAINS.PASSENGER_BOOKING,
-      userId,
+      hashTravellerEmail(traveller.email),
     ]);
 
     // Clean up expired holds first (emit only after COMMIT)
@@ -404,7 +461,7 @@ export async function holdSeat(
       };
     }
 
-    const conflict = await assertNoPassengerConflict(client, userId, flightId);
+    const conflict = await assertNoPassengerConflict(client, traveller, flightId);
     if (!conflict.ok) {
       if (ownsClient) await client.query('ROLLBACK');
       return conflict;
@@ -490,9 +547,29 @@ export async function confirmHeldBooking({ bookingId, userId, paymentMethod = 'm
   try {
     if (ownsClient) await client.query('BEGIN');
 
+    const preRes = await client.query(
+      `SELECT p.email AS passenger_email, p.name AS passenger_name,
+              u.email AS user_email, u.name AS user_name
+       FROM booking b
+       LEFT JOIN passenger p ON p.id = b.passenger_id
+       JOIN "user" u ON u.id = b.user_id
+       WHERE b.id = $1`,
+      [bookingId]
+    );
+    if (preRes.rows.length === 0) {
+      if (ownsClient) await client.query('ROLLBACK');
+      return { ok: false, status: 404, error: 'Booking not found' };
+    }
+
+    const preRow = preRes.rows[0];
+    const traveller = {
+      email: normalizeTravellerEmail(preRow.passenger_email || preRow.user_email),
+      name: (preRow.passenger_name || preRow.user_name || '').trim() || undefined,
+    };
+
     await client.query('SELECT pg_advisory_xact_lock($1, $2)', [
       ADVISORY_LOCK_DOMAINS.PASSENGER_BOOKING,
-      userId,
+      hashTravellerEmail(traveller.email),
     ]);
 
     const bRes = await client.query(
@@ -559,7 +636,7 @@ export async function confirmHeldBooking({ bookingId, userId, paymentMethod = 'm
       };
     }
 
-    const conflict = await assertNoPassengerConflict(client, userId, booking.flight_id, bookingId);
+    const conflict = await assertNoPassengerConflict(client, traveller, booking.flight_id, bookingId);
     if (!conflict.ok) {
       if (ownsClient) await client.query('ROLLBACK');
       return conflict;
