@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { apiFetch } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { formatINR, formatDate, formatTime, dayOffsetLabel, formatFareDifference } from '../../utils/format.js';
+import { formatDate, formatTime, dayOffsetLabel, formatFareDifference } from '../../utils/format.js';
+import { formatCabinClass, formatSeatLabel } from '../../pages/my-flights/myFlightsHelpers.js';
 
 export default function RebookConnectionModal({ connection, isOpen, onClose, onSuccess }) {
   const { token } = useAuth();
@@ -98,15 +99,11 @@ export default function RebookConnectionModal({ connection, isOpen, onClose, onS
       <div className="w-full max-w-4xl mx-auto rounded-2xl bg-white shadow-2xl overflow-hidden my-8 border border-slate-200">
         {/* Top Status Strip */}
         <div className="w-full bg-gradient-to-r from-blue-700 via-blue-600 to-indigo-700 px-6 py-2.5 flex items-center justify-between text-white text-xs font-semibold">
-          <div className="flex items-center gap-2 tracking-wide uppercase">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-            <span>Meridian Disruption Recovery Portal</span>
-            <span className="opacity-60">•</span>
-            <span>Seamless Re-Issuance</span>
+          <div className="flex items-center gap-2 tracking-wide">
+            <span>Rebook Connecting Flight</span>
           </div>
-          <div className="flex items-center gap-1.5 bg-white/15 px-3 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider">
-            <span className="material-symbols-outlined text-[14px]">shield</span>
-            <span>Zero Penalty Protection Active</span>
+          <div className="flex items-center gap-1.5 bg-white/15 px-3 py-0.5 rounded-full text-[11px] font-bold">
+            <span>No rebooking fee</span>
           </div>
         </div>
 
@@ -119,7 +116,7 @@ export default function RebookConnectionModal({ connection, isOpen, onClose, onS
               </div>
               <div>
                 <h2 className="text-xl font-extrabold text-slate-900 tracking-tight font-display">
-                  Rebook Missed Connection
+                  Choose Another Flight
                 </h2>
                 <p className="text-xs font-bold text-blue-600">
                   {connection.hub_name || connection.hub_code} ({connection.hub_code}) → {connection.destination_name || connection.destination_code} ({connection.destination_code})
@@ -127,7 +124,7 @@ export default function RebookConnectionModal({ connection, isOpen, onClose, onS
               </div>
             </div>
             <p className="text-sm text-slate-600 mt-1 max-w-2xl leading-relaxed">
-              Your inbound flight arrival exceeds the minimum connection buffer at {connection.hub_code}. Select a protected alternative flight to your destination at no penalty under the Meridian Protection Guarantee.
+              Your first flight arrives too late for your connection in {connection.hub_code}. Choose another flight to your destination below.
             </p>
           </div>
           <button
@@ -141,18 +138,18 @@ export default function RebookConnectionModal({ connection, isOpen, onClose, onS
 
         {/* Modal Body */}
         <div className="px-8 py-6 flex flex-col gap-6 max-h-[70vh] overflow-y-auto">
-          {/* SECTION 1: Original Outbound Booking (To be cancelled) */}
+          {/* SECTION 1: Original Connecting Flight (To be cancelled) */}
           <div className="w-full rounded-xl bg-slate-50 p-5 flex flex-col gap-3 border border-slate-200/80">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-full bg-rose-500"></span>
                 <span className="text-xs uppercase tracking-wider font-bold text-slate-600">
-                  Original Outbound Booking (To be cancelled)
+                  Current connecting flight (will be cancelled)
                 </span>
               </div>
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 text-xs font-bold">
                 <span className="material-symbols-outlined text-[13px]">timer_off</span>
-                <span>Missed / Ineligible Transfer</span>
+                <span>Not enough time to connect</span>
               </span>
             </div>
 
@@ -168,27 +165,27 @@ export default function RebookConnectionModal({ connection, isOpen, onClose, onS
                 <div className="flex items-center gap-4">
                   <div className="flex flex-col">
                     <span className="text-lg font-black text-slate-900 font-display">{connection.hub_code}</span>
-                    <span className="text-[11px] text-slate-500">{connection.hub_name || 'Transit Hub'}</span>
+                    <span className="text-[11px] text-slate-500">{connection.hub_name || connection.hub_code}</span>
                   </div>
                   <span className="material-symbols-outlined text-rose-500 text-[18px]">flight_takeoff</span>
                   <div className="flex flex-col">
                     <span className="text-lg font-black text-slate-900 font-display">{connection.destination_code}</span>
-                    <span className="text-[11px] text-slate-500">{connection.destination_name || 'Destination'}</span>
+                    <span className="text-[11px] text-slate-500">{connection.destination_name || connection.destination_code}</span>
                   </div>
                 </div>
               </div>
 
               <div className="flex items-center gap-6 sm:border-l sm:border-slate-100 sm:pl-6">
                 <div className="flex flex-col">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Scheduled Window</span>
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Scheduled Time</span>
                   <span className="text-xs font-semibold text-slate-800 line-through decoration-rose-500 decoration-2">
                     {formatDate(connection.outbound_departure)}, {formatTime(connection.outbound_departure)} – {formatTime(connection.outbound_arrival)}
                   </span>
                 </div>
                 <div className="flex flex-col">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Assigned Seat</span>
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Seat</span>
                   <span className="text-xs font-bold text-slate-800">
-                    {connection.outbound_seat_number || 'N/A'} ({connection.outbound_class || 'Economy'})
+                    {formatSeatLabel(connection.outbound_seat_number)} · {formatCabinClass(connection.outbound_class)}
                   </span>
                 </div>
               </div>
@@ -198,7 +195,7 @@ export default function RebookConnectionModal({ connection, isOpen, onClose, onS
             <div className="flex items-start gap-2 text-xs text-slate-600 bg-amber-50/70 border border-amber-200/60 p-2.5 rounded-lg">
               <span className="material-symbols-outlined text-[16px] text-amber-600 shrink-0 mt-0.5">warning</span>
               <span>
-                Selecting an alternative flight will immediately cancel <strong>{connection.outbound_flight_number}</strong> and reissue your seat on the chosen flight with zero rebooking fee (only fare difference applies).
+                Choosing a new flight will cancel <strong>{connection.outbound_flight_number}</strong> and book your seat on the new flight. Only the fare difference applies; no rebooking fee is charged.
               </span>
             </div>
           </div>
@@ -219,24 +216,23 @@ export default function RebookConnectionModal({ connection, isOpen, onClose, onS
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <h3 className="text-base font-bold text-slate-900 font-display">
-                  Available Alternative Flights
+                  Available Flights
                 </h3>
                 {!loading && options.length > 0 && (
                   <span className="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 text-xs font-bold">
-                    {options.length} Protected Slots
+                    {options.length} {options.length === 1 ? 'option' : 'options'}
                   </span>
                 )}
               </div>
-              <span className="text-xs text-slate-400 flex items-center gap-1">
-                <span className="material-symbols-outlined text-[14px] text-blue-600">verified</span>
-                Verified against {connection.hub_name || connection.hub_code} MCT ({connection.min_connection_minutes}m)
+              <span className="text-xs text-slate-500">
+                Requires at least {connection.min_connection_minutes} min in {connection.hub_code}
               </span>
             </div>
 
             {loading ? (
               <div className="py-12 flex flex-col items-center justify-center text-slate-400 gap-3">
                 <div className="w-8 h-8 border-3 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
-                <p className="text-xs font-medium">Scanning live departures from {connection.hub_code}...</p>
+                <p className="text-xs font-medium">Looking for departures from {connection.hub_code}...</p>
               </div>
             ) : options.length === 0 ? (
               /* Empty State: No alternative flights found */
@@ -244,9 +240,9 @@ export default function RebookConnectionModal({ connection, isOpen, onClose, onS
                 <div className="w-12 h-12 rounded-full bg-slate-200/80 text-slate-500 flex items-center justify-center">
                   <span className="material-symbols-outlined text-[28px]">flight_takeoff</span>
                 </div>
-                <h4 className="text-sm font-bold text-slate-900">No Direct Alternative Flights Found Today</h4>
+                <h4 className="text-sm font-bold text-slate-900">No Other Flights Available Today</h4>
                 <p className="text-xs text-slate-600 max-w-md">
-                  No scheduled alternative flights have available seats today on the {connection.hub_code} → {connection.destination_code} sector meeting the {connection.min_connection_minutes}-minute minimum connection time. Please visit the Meridian Transfer Desk at {connection.hub_code} for staff assistance.
+                  No flights today from {connection.hub_code} to {connection.destination_code} have available seats with at least {connection.min_connection_minutes} minutes between flights. Please visit the airline desk at {connection.hub_code} for help.
                 </p>
               </div>
             ) : (
@@ -350,7 +346,7 @@ export default function RebookConnectionModal({ connection, isOpen, onClose, onS
                         <div className="flex flex-col sm:items-end justify-center gap-1 sm:border-l sm:border-slate-100 sm:pl-4">
                           <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
                             <span className="material-symbols-outlined text-[16px] text-blue-600">airline_seat_recline_extra</span>
-                            <span>{rebookingData?.preferredClass || 'Economy'}</span>
+                            <span>{formatCabinClass(rebookingData?.preferredClass)}</span>
                             <span className="text-slate-400">
                               ({opt.preferred_seats_available || opt.total_seats_available} seats left)
                             </span>
@@ -387,10 +383,10 @@ export default function RebookConnectionModal({ connection, isOpen, onClose, onS
                 </div>
                 <div>
                   <span className="text-xs font-bold text-slate-900 block">
-                    Confirm Fare Summary for Alternative Flight {selectedOption.flight_number}
+                    Fare Summary for Flight {selectedOption.flight_number}
                   </span>
                   <span className="text-[11px] text-slate-600">
-                    Zero Rebooking Fee Guarantee applied • Only fare difference is settled
+                    No rebooking fee • Only the fare difference is settled
                   </span>
                 </div>
               </div>
@@ -398,9 +394,6 @@ export default function RebookConnectionModal({ connection, isOpen, onClose, onS
               <div className="flex items-center gap-2 self-end sm:self-auto">
                 <span className="text-sm font-extrabold text-slate-900 font-display">
                   {formatFareDifference(selectedOption.fare_difference_cents)}
-                </span>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 uppercase tracking-wider">
-                  ₹0 Fee
                 </span>
               </div>
             </div>
@@ -410,8 +403,7 @@ export default function RebookConnectionModal({ connection, isOpen, onClose, onS
         {/* Modal Footer */}
         <div className="px-8 py-4 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-1.5 text-xs text-slate-500">
-            <span className="material-symbols-outlined text-[16px] text-blue-600">verified_user</span>
-            <span>Zero penalty protection • Automatic ticket re-issue</span>
+            <span>No rebooking fee • Fare difference applies</span>
           </div>
 
           <div className="flex items-center gap-3 justify-end">

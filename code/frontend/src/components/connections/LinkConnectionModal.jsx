@@ -149,7 +149,7 @@ export default function LinkConnectionModal({
               Link as Connection
             </h2>
             <span style={{ fontSize: '12px', opacity: 0.9 }}>
-              Combine flights into a monitored itinerary with Zero-Fee Protection
+              Combine two flights into one trip so we can track your connection
             </span>
           </div>
           <button
@@ -213,7 +213,7 @@ export default function LinkConnectionModal({
                 fontSize: '13px',
               }}
             >
-              No eligible partner bookings found that connect with this flight through a shared transit hub.
+              No eligible partner bookings found that connect with this flight through a shared airport.
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '1.25rem' }}>
@@ -263,19 +263,19 @@ export default function LinkConnectionModal({
                               color: p.isAtRisk ? '#92400e' : '#166534',
                             }}
                           >
-                            {p.layoverMinutes}m Layover (MCT: {p.hubMct}m)
+                            {p.layoverMinutes} min layover (need {p.hubMct} min)
                           </span>
                         </div>
 
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', fontSize: '12px', color: '#475569', marginTop: '6px' }}>
                           <div>
-                            <span style={{ fontWeight: 700, color: '#1e293b' }}>Inbound: #{p.inboundFlight}</span>
+                            <span style={{ fontWeight: 700, color: '#1e293b' }}>Flight 1: #{p.inboundFlight}</span>
                             <div style={{ fontSize: '11px', color: '#64748b' }}>
                               {formatDate(inDepTime)}, Arr {formatTime(inArrTime)}
                             </div>
                           </div>
                           <div>
-                            <span style={{ fontWeight: 700, color: '#1e293b' }}>Outbound: #{p.outboundFlight}</span>
+                            <span style={{ fontWeight: 700, color: '#1e293b' }}>Flight 2: #{p.outboundFlight}</span>
                             <div style={{ fontSize: '11px', color: '#64748b' }}>
                               {formatDate(outDepTime)}, Dep {formatTime(outDepTime)}
                             </div>
@@ -289,7 +289,7 @@ export default function LinkConnectionModal({
             </div>
           )}
 
-          {/* Guarantee Note */}
+          {/* Note */}
           <div
             style={{
               padding: '12px 14px',
@@ -304,10 +304,10 @@ export default function LinkConnectionModal({
             }}
           >
             <span className="material-symbols-outlined" style={{ fontSize: '16px', color: '#2563eb' }}>
-              verified_user
+              info
             </span>
             <span>
-              Linking ensures active transit monitoring, gate connection telemetry, and Meridian Zero-Fee Rebooking Protection if your inbound flight is delayed.
+              Linking connects these two flights into one trip so you can see connection alerts and rebook if your first flight is delayed.
             </span>
           </div>
 

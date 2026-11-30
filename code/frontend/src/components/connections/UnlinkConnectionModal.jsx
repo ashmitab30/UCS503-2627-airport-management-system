@@ -119,10 +119,10 @@ export default function UnlinkConnectionModal({ isOpen, connection, onClose, onS
                 lineHeight: 1.2,
               }}
             >
-              Unlink Connection
+              Remove connection
             </h2>
             <span style={{ fontSize: '12px', color: '#b45309', opacity: 0.9 }}>
-              Bookings will stay as they are
+              Your flight bookings will stay confirmed
             </span>
           </div>
         </div>
@@ -139,12 +139,12 @@ export default function UnlinkConnectionModal({ isOpen, connection, onClose, onS
           >
             {passengerMode ? (
               <>
-                Are you sure you want to unlink this connecting itinerary? Both of your individual flight bookings will remain confirmed and unchanged.
+                Removing this connection only unlinks the two flights from each other. Both of your flight bookings will stay confirmed and active.
               </>
             ) : (
               <>
-                Are you sure you want to unlink this connecting itinerary for passenger{' '}
-                <strong>{connection.passenger_name}</strong>?
+                Are you sure you want to remove this connection for passenger{' '}
+                <strong>{connection.passenger_name}</strong>? Both flight bookings will stay confirmed.
               </>
             )}
           </p>
@@ -168,17 +168,17 @@ export default function UnlinkConnectionModal({ isOpen, connection, onClose, onS
                 {connection.inbound_origin_code} → {connection.hub_code} → {connection.destination_code || connection.outbound_dest_code}
               </span>
               <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--color-slate, #424656)' }}>
-                Transfer Hub: {connection.hub_code}
+                Connecting at {connection.hub_code}
               </span>
             </div>
             <div style={{ color: 'var(--color-slate, #424656)', fontSize: '12px' }}>
-              <strong>Inbound:</strong> {connection.inbound_flight_number} (PNR #{connection.inbound_booking_ref || connection.booking_ref}) · {formatDate(connection.inbound_departure)}
+              <strong>Flight 1:</strong> {connection.inbound_flight_number} (Ref #{connection.inbound_booking_ref || connection.booking_ref}) · {formatDate(connection.inbound_departure)}
             </div>
             <div style={{ color: 'var(--color-slate, #424656)', fontSize: '12px' }}>
-              <strong>Outbound:</strong> {connection.outbound_flight_number} (PNR #{connection.outbound_booking_ref || '—'}) · {formatDate(connection.outbound_departure)}
+              <strong>Flight 2:</strong> {connection.outbound_flight_number} (Ref #{connection.outbound_booking_ref || '—'}) · {formatDate(connection.outbound_departure)}
             </div>
             <div style={{ color: 'var(--color-success-text, #065f46)', fontSize: '11.5px', fontWeight: 600, marginTop: '2px' }}>
-              ✓ Individual bookings stay confirmed and active for this passenger
+              ✓ Both flight bookings stay confirmed and active
             </div>
           </div>
 
@@ -222,13 +222,13 @@ export default function UnlinkConnectionModal({ isOpen, connection, onClose, onS
               }}
             >
               {submitting ? (
-                <span>Unlinking…</span>
+                <span>Removing…</span>
               ) : (
                 <>
                   <span className="material-symbols-outlined" style={{ fontSize: '16px' }}>
                     link_off
                   </span>
-                  <span>Unlink connection</span>
+                  <span>Remove connection</span>
                 </>
               )}
             </button>
