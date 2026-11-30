@@ -453,6 +453,16 @@ bookingsRouter.get('/:id/boarding-pass', authenticate, async (req, res) => {
     const isStaff = ASSISTANCE_STAFF_ROLES.includes(req.user.role);
     if (!isOwner && !isStaff) return res.status(403).json({ error: 'Forbidden' });
 
+    if (b.status === 'confirmed') {
+      return res.status(409).json({
+        error: 'Check in first to get your boarding pass',
+        code: 'NOT_CHECKED_IN',
+      });
+    }
+    if (!['checked_in', 'boarded'].includes(b.status)) {
+      return res.status(404).json({ error: 'Booking not found' });
+    }
+
     const now = new Date();
     if (hasDeparted(b, now)) {
       return res.status(400).json({ error: 'Flight has already departed', code: 'FLIGHT_DEPARTED' });
@@ -491,7 +501,7 @@ bookingsRouter.get('/:id/boarding-pass.pdf', authenticate, async (req, res) => {
 
   try {
     const { rows } = await pool.query(
-      `SELECT b.user_id, f.scheduled_departure, f.actual_departure, f.status AS flight_status
+      `SELECT b.user_id, b.status, f.scheduled_departure, f.actual_departure, f.status AS flight_status
        FROM booking b
        JOIN flight f ON f.id = b.flight_id
        WHERE b.id = $1`,
@@ -509,6 +519,16 @@ bookingsRouter.get('/:id/boarding-pass.pdf', authenticate, async (req, res) => {
     const isStaff = ASSISTANCE_STAFF_ROLES.includes(req.user.role);
     if (!isOwner && !isStaff) return res.status(403).json({ error: 'Forbidden' });
 
+    if (b.status === 'confirmed') {
+      return res.status(409).json({
+        error: 'Check in first to get your boarding pass',
+        code: 'NOT_CHECKED_IN',
+      });
+    }
+    if (!['checked_in', 'boarded'].includes(b.status)) {
+      return res.status(404).json({ error: 'Booking not found' });
+    }
+
     const now = new Date();
     if (hasDeparted(b, now)) {
       return res.status(400).json({ error: 'Flight has already departed', code: 'FLIGHT_DEPARTED' });
@@ -525,7 +545,13 @@ bookingsRouter.get('/:id/boarding-pass.pdf', authenticate, async (req, res) => {
     await streamBoardingPassPdf(bookingId, res);
   } catch (err) {
     console.error('stream boarding pass pdf error:', err.message);
-    res.status(500).json({ error: 'Could not stream boarding pass PDF' });
+    if (!res.headersSent) {
+      const status = err.status || 500;
+      res.status(status).json({
+        error: err.status ? err.message : 'Could not stream boarding pass PDF',
+        ...(err.code ? { code: err.code } : {}),
+      });
+    }
   }
 });
 

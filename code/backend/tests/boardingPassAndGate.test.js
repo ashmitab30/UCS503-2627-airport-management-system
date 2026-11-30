@@ -23,6 +23,7 @@ describe('Task 7: Signed Boarding Pass, Public Verification & Gate Boarding Test
   let testBookingConfirmed;
   let testBookingCheckedIn;
   let testBookingBoarded;
+  let testBookingCancelled;
   let testCancelledFlight;
   let testBookingCancelledFlight;
   let testDepartedFlight;
@@ -148,6 +149,15 @@ describe('Task 7: Signed Boarding Pass, Public Verification & Gate Boarding Test
     );
     testBookingBoarded = bBrdRes.rows[0];
 
+    // Cancelled booking
+    const bCancelledRes = await pool.query(
+      `INSERT INTO booking (booking_ref, user_id, passenger_id, flight_id, seat_id, status, price_cents)
+       VALUES ('T7CANC1', $1, $2, $3, $4, 'cancelled', 500000)
+       RETURNING id, booking_ref`,
+      [testUser.id, testPassenger.id, testFlight.id, testSeat.id]
+    );
+    testBookingCancelled = bCancelledRes.rows[0];
+
     // Booking on cancelled flight
     const bCanRes = await pool.query(
       `INSERT INTO booking (booking_ref, user_id, passenger_id, flight_id, seat_id, status, price_cents)
@@ -227,7 +237,7 @@ describe('Task 7: Signed Boarding Pass, Public Verification & Gate Boarding Test
   });
 
   describe('2. Boarding Pass Endpoints (JSON & PDF)', () => {
-    it('GET /bookings/:id/boarding-pass includes verification_url and qr_code_data_url', async () => {
+    it('GET /bookings/:id/boarding-pass includes verification_url, qr_code_data_url, and all passenger/flight fields for checked_in', async () => {
       const res = await fetch(`${baseUrl}/bookings/${testBookingCheckedIn.id}/boarding-pass`, {
         headers: { Authorization: `Bearer ${passengerToken}` },
       });
@@ -236,8 +246,50 @@ describe('Task 7: Signed Boarding Pass, Public Verification & Gate Boarding Test
       const body = await res.json();
       expect(body.boarding_pass).toBeDefined();
       expect(body.boarding_pass.booking_ref).toBe('T7CHKD1');
+      expect(body.boarding_pass.status).toBe('checked_in');
+      expect(body.boarding_pass.flight_number).toBe('T7-101');
+      expect(body.boarding_pass.origin_code).toBeTruthy();
+      expect(body.boarding_pass.dest_code).toBeTruthy();
+      expect(body.boarding_pass.scheduled_departure).toBeTruthy();
+      expect(body.boarding_pass.scheduled_arrival).toBeTruthy();
+      expect(body.boarding_pass.seat_number).toBe('04F');
+      expect(body.boarding_pass.passenger_name).toBe('Alexander Wright');
       expect(body.boarding_pass.qr_code_data_url).toMatch(/^data:image\/png;base64,/);
       expect(body.boarding_pass.verification_url).toMatch(/\/verify\/T7CHKD1\?sig=[0-9a-f]{64}$/);
+    });
+
+    it('GET /bookings/:id/boarding-pass returns 409 NOT_CHECKED_IN for confirmed booking', async () => {
+      const res = await fetch(`${baseUrl}/bookings/${testBookingConfirmed.id}/boarding-pass`, {
+        headers: { Authorization: `Bearer ${passengerToken}` },
+      });
+      expect(res.status).toBe(409);
+      const body = await res.json();
+      expect(body.code).toBe('NOT_CHECKED_IN');
+      expect(body.error).toBe('Check in first to get your boarding pass');
+    });
+
+    it('GET /bookings/:id/boarding-pass.pdf returns 409 NOT_CHECKED_IN for confirmed booking', async () => {
+      const res = await fetch(`${baseUrl}/bookings/${testBookingConfirmed.id}/boarding-pass.pdf`, {
+        headers: { Authorization: `Bearer ${passengerToken}` },
+      });
+      expect(res.status).toBe(409);
+      const body = await res.json();
+      expect(body.code).toBe('NOT_CHECKED_IN');
+      expect(body.error).toBe('Check in first to get your boarding pass');
+    });
+
+    it('GET /bookings/:id/boarding-pass returns 404 for cancelled booking', async () => {
+      const res = await fetch(`${baseUrl}/bookings/${testBookingCancelled.id}/boarding-pass`, {
+        headers: { Authorization: `Bearer ${passengerToken}` },
+      });
+      expect(res.status).toBe(404);
+    });
+
+    it('GET /bookings/:id/boarding-pass.pdf returns 404 for cancelled booking', async () => {
+      const res = await fetch(`${baseUrl}/bookings/${testBookingCancelled.id}/boarding-pass.pdf`, {
+        headers: { Authorization: `Bearer ${passengerToken}` },
+      });
+      expect(res.status).toBe(404);
     });
 
     it('GET /bookings/:id/boarding-pass.pdf returns 200 with application/pdf', async () => {

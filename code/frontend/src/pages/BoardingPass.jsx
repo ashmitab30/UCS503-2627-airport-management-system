@@ -11,14 +11,51 @@ export default function BoardingPass() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [errorCode, setErrorCode] = useState(null);
+  const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
+    let cancelled = false;
     setLoading(true);
+    setError(null);
+    setErrorCode(null);
+    setData(null);
+
     apiFetch(`/bookings/${id}/boarding-pass`, { token })
-      .then((res) => setData(res.boarding_pass))
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false));
-  }, [id, token]);
+      .then((res) => {
+        if (cancelled) return;
+        const bp = res?.boarding_pass;
+        if (
+          !bp ||
+          !bp.origin_code ||
+          !bp.dest_code ||
+          !bp.flight_number ||
+          !bp.seat_number ||
+          !bp.passenger_name
+        ) {
+          setError("We couldn't load this boarding pass. Try again.");
+          return;
+        }
+        setData(bp);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        const code = err?.detail?.code || null;
+        setErrorCode(code);
+        if (code === 'NOT_CHECKED_IN') {
+          setError('Check in first to get your boarding pass');
+        } else {
+          setError("We couldn't load this boarding pass. Try again.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [id, token, retryKey]);
 
   const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000';
 
@@ -33,6 +70,30 @@ export default function BoardingPass() {
     );
   }
 
+  if (errorCode === 'NOT_CHECKED_IN') {
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', backgroundColor: 'var(--color-background)' }}>
+        <SiteHeader />
+        <main style={{ maxWidth: 640, margin: '3rem auto', padding: '0 24px', textAlign: 'center' }}>
+          <div className="ticket-notch-card" style={{ padding: '32px' }}>
+            <span className="material-symbols-outlined" style={{ fontSize: '48px', color: 'var(--color-primary)' }}>
+              airplane_ticket
+            </span>
+            <h2 style={{ fontFamily: 'var(--font-display)', margin: '12px 0 8px' }}>
+              Check in first to get your boarding pass
+            </h2>
+            <p style={{ color: 'var(--color-slate)', marginBottom: '24px' }}>
+              Complete web check-in from your bookings page before viewing or downloading your boarding pass.
+            </p>
+            <Link to="/my-flights" className="btn-primary-aero">
+              Go to My Flights
+            </Link>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
   if (error || !data) {
     return (
       <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', backgroundColor: 'var(--color-background)' }}>
@@ -42,11 +103,21 @@ export default function BoardingPass() {
             <span className="material-symbols-outlined" style={{ fontSize: '48px', color: 'var(--color-critical)' }}>
               error_outline
             </span>
-            <h2 style={{ fontFamily: 'var(--font-display)', margin: '12px 0 8px' }}>Could not load boarding pass</h2>
-            <p style={{ color: 'var(--color-slate)', marginBottom: '24px' }}>{error || 'Booking not found'}</p>
-            <Link to="/my-flights" className="btn-primary-aero">
-              Back to My Flights
-            </Link>
+            <h2 style={{ fontFamily: 'var(--font-display)', margin: '12px 0 8px' }}>
+              We couldn&apos;t load this boarding pass. Try again.
+            </h2>
+            <div style={{ display: 'flex', justifyContent: 'center', gap: '12px', marginTop: '24px' }}>
+              <button
+                type="button"
+                onClick={() => setRetryKey((k) => k + 1)}
+                className="btn-primary-aero"
+              >
+                Retry
+              </button>
+              <Link to="/my-flights" className="btn-glass">
+                Go to My Flights
+              </Link>
+            </div>
           </div>
         </main>
       </div>
