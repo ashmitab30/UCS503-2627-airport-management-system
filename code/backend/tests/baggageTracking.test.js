@@ -584,4 +584,90 @@ describe('Task 10: Baggage Tracking & Status Pipeline Integration Tests', () => 
       expect(resTag.status).toBe(403);
     });
   });
+
+  describe('4. Booking Lookup for Registration (GET /baggage/booking-lookup)', () => {
+    it('allows ground_crew to look up a booking by reference (case-insensitive) and excludes email/phone', async () => {
+      const lowerRef = testBookingCheckedIn1.booking_ref.toLowerCase();
+      const res = await fetch(`${baseUrl}/baggage/booking-lookup?ref=${encodeURIComponent(`  ${lowerRef}  `)}`, {
+        headers: { Authorization: `Bearer ${groundCrewToken}` },
+      });
+      expect(res.status).toBe(200);
+      const data = await res.json();
+      expect(data.id).toBe(testBookingCheckedIn1.id);
+      expect(data.booking_ref).toBe(testBookingCheckedIn1.booking_ref);
+      expect(data.status).toBe('checked_in');
+      expect(data.passenger_name).toBe('Bag Passenger 1');
+      expect(data.flight_number).toBe(testFlightActive.flight_number);
+      expect(data.origin_code).toBe('DEL');
+      expect(data.destination_code).toBe('BOM');
+      expect(data.seat_number).toBe('12A');
+      expect(typeof data.bag_count).toBe('number');
+      expect(data.max_bags_per_booking).toBe(3);
+
+      // No personal contact or payment fields
+      expect(data.email).toBeUndefined();
+      expect(data.passenger_email).toBeUndefined();
+      expect(data.phone).toBeUndefined();
+      expect(data.passenger_phone).toBeUndefined();
+      expect(data.price_cents).toBeUndefined();
+      expect(data.user_id).toBeUndefined();
+    });
+
+    it('allows ops_manager and admin to look up a booking by reference', async () => {
+      for (const token of [opsManagerToken, adminToken]) {
+        const res = await fetch(
+          `${baseUrl}/baggage/booking-lookup?ref=${encodeURIComponent(testBookingCheckedIn1.booking_ref)}`,
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+        expect(res.status).toBe(200);
+        const data = await res.json();
+        expect(data.booking_ref).toBe(testBookingCheckedIn1.booking_ref);
+      }
+    });
+
+    it('returns 403 for passenger role', async () => {
+      const res = await fetch(
+        `${baseUrl}/baggage/booking-lookup?ref=${encodeURIComponent(testBookingCheckedIn1.booking_ref)}`,
+        { headers: { Authorization: `Bearer ${passenger1Token}` } }
+      );
+      expect(res.status).toBe(403);
+    });
+
+    it('returns 401 when no auth token is provided', async () => {
+      const res = await fetch(
+        `${baseUrl}/baggage/booking-lookup?ref=${encodeURIComponent(testBookingCheckedIn1.booking_ref)}`
+      );
+      expect(res.status).toBe(401);
+    });
+
+    it('returns 404 with a friendly message for an unknown reference', async () => {
+      const res = await fetch(`${baseUrl}/baggage/booking-lookup?ref=BK-DOESNOTEXIST`, {
+        headers: { Authorization: `Bearer ${groundCrewToken}` },
+      });
+      expect(res.status).toBe(404);
+      const data = await res.json();
+      expect(data.error).toMatch(/no booking found/i);
+    });
+
+    it('returns a confirmed (not checked-in) booking with its status', async () => {
+      const res = await fetch(
+        `${baseUrl}/baggage/booking-lookup?ref=${encodeURIComponent(testBookingConfirmed.booking_ref)}`,
+        { headers: { Authorization: `Bearer ${groundCrewToken}` } }
+      );
+      expect(res.status).toBe(200);
+      const data = await res.json();
+      expect(data.id).toBe(testBookingConfirmed.id);
+      expect(data.booking_ref).toBe(testBookingConfirmed.booking_ref);
+      expect(data.status).toBe('confirmed');
+    });
+
+    it('is not swallowed by GET /baggage/:tag (missing ref returns 400 validation error, not 404 Baggage not found)', async () => {
+      const res = await fetch(`${baseUrl}/baggage/booking-lookup`, {
+        headers: { Authorization: `Bearer ${groundCrewToken}` },
+      });
+      expect(res.status).toBe(400);
+      const data = await res.json();
+      expect(data.error).toBe('Validation failed');
+    });
+  });
 });

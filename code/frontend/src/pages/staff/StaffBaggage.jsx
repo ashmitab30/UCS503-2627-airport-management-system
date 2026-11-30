@@ -140,17 +140,13 @@ export default function StaffBaggage() {
     setRegBookingError(null);
     setRegBookingData(null);
     try {
-      const res = await apiFetch(`/bookings?search=${encodeURIComponent(regBookingRef.trim())}&limit=5`, { token });
-      const found = (res.bookings || []).find(
-        (b) => b.booking_ref.toLowerCase() === regBookingRef.trim().toLowerCase()
+      const found = await apiFetch(
+        `/baggage/booking-lookup?ref=${encodeURIComponent(regBookingRef.trim())}`,
+        { token }
       );
-      if (!found) {
-        setRegBookingError(`No booking found with reference "${regBookingRef.trim()}"`);
-        return;
-      }
       if (found.status !== 'checked_in') {
         setRegBookingError(
-          `Booking ${found.booking_ref} is currently "${found.status}". Passenger must complete web check-in before baggage can be registered.`
+          `Booking ${found.booking_ref} is currently "${found.status}". Check the passenger in before adding baggage.`
         );
         return;
       }
@@ -160,7 +156,12 @@ export default function StaffBaggage() {
         setRegLocation(`${found.origin_code} Check-in Counter`);
       }
     } catch (err) {
-      setRegBookingError(err.message || 'Failed to find booking');
+      console.error('Booking lookup failed:', err);
+      setRegBookingError(
+        err?.status === 404
+          ? "We couldn't find that booking. Check the reference and try again."
+          : 'Something went wrong. Try again.'
+      );
     } finally {
       setRegBookingLoading(false);
     }
@@ -200,7 +201,8 @@ export default function StaffBaggage() {
       setRegLocation('');
       loadBaggage();
     } catch (err) {
-      setRegError(err.message || 'Failed to register baggage');
+      console.error('Register baggage failed:', err);
+      setRegError('Something went wrong. Try again.');
     } finally {
       setRegSubmitting(false);
     }

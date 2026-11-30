@@ -287,6 +287,51 @@ export async function updateBaggageStatus({
 }
 
 /**
+ * Look up minimal booking details by booking reference for baggage registration.
+ * Returns null if no booking matches. Excludes email, phone, payment, and other personal data.
+ */
+export async function lookupBookingForBaggage(ref, client = pool) {
+  const res = await client.query(
+    `SELECT bk.id,
+            bk.booking_ref,
+            bk.status,
+            COALESCE(p.name, u.name) AS passenger_name,
+            f.flight_number,
+            orig.code AS origin_code,
+            dest.code AS destination_code,
+            st.seat_number,
+            (SELECT COUNT(*)::int FROM baggage bg WHERE bg.booking_id = bk.id) AS bag_count
+     FROM booking bk
+     LEFT JOIN passenger p ON p.id = bk.passenger_id
+     LEFT JOIN "user" u ON u.id = bk.user_id
+     JOIN flight f ON f.id = bk.flight_id
+     LEFT JOIN airport orig ON orig.id = f.origin_id
+     LEFT JOIN airport dest ON dest.id = f.dest_id
+     LEFT JOIN seat st ON st.id = bk.seat_id
+     WHERE UPPER(bk.booking_ref) = UPPER($1)`,
+    [ref]
+  );
+
+  if (res.rows.length === 0) {
+    return null;
+  }
+
+  const row = res.rows[0];
+  return {
+    id: row.id,
+    booking_ref: row.booking_ref,
+    status: row.status,
+    passenger_name: row.passenger_name,
+    flight_number: row.flight_number,
+    origin_code: row.origin_code,
+    destination_code: row.destination_code,
+    seat_number: row.seat_number,
+    bag_count: row.bag_count,
+    max_bags_per_booking: MAX_BAGS_PER_BOOKING,
+  };
+}
+
+/**
  * Get baggage details by tag number, including booking, flight, and scan history.
  */
 export async function getBaggageByTag(tagNumber, client = pool) {
