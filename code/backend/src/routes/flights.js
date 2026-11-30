@@ -671,11 +671,26 @@ flightsRouter.get(
         [flightId]
       );
 
+      const notArrivedRes = await pool.query(
+        `SELECT b.id AS booking_id, b.booking_ref, b.status AS booking_status,
+                s.seat_number, s.class AS seat_class,
+                COALESCE(p.name, u.name) AS passenger_name
+         FROM booking b
+         LEFT JOIN seat s ON s.id = b.seat_id
+         LEFT JOIN "user" u ON u.id = b.user_id
+         LEFT JOIN passenger p ON p.id = b.passenger_id
+         WHERE b.flight_id = $1 AND b.status = 'confirmed'
+         ORDER BY b.id ASC`,
+        [flightId]
+      );
+
       res.json({
         flight,
         queue: rows,
         total: rows.length,
         boarded_count: rows.filter((r) => r.boarded).length,
+        not_arrived: notArrivedRes.rows,
+        not_arrived_count: notArrivedRes.rows.length,
       });
     } catch (err) {
       console.error('get boarding queue error:', err.message);

@@ -422,6 +422,56 @@ describe('Task 12: Priority Boarding tied to Check-In & Finishing Assistance Req
       });
       expect(passRes.status).toBe(403);
     });
+
+    it('returns confirmed bookings in not_arrived without altering queue or boarded_count', async () => {
+      const bConfirmed = await createTestBooking({
+        ref: 'BK-Q-CONF1',
+        userId: passengerUser1.id,
+        seatId: economySeat1,
+        status: 'confirmed',
+      });
+      const bCheckedIn = await createTestBooking({
+        ref: 'BK-Q-CHK1',
+        userId: passengerUser2.id,
+        seatId: businessSeat1,
+        status: 'checked_in',
+      });
+      const bCancelled = await createTestBooking({
+        ref: 'BK-Q-CANC1',
+        userId: passengerUser1.id,
+        seatId: economySeat1,
+        status: 'cancelled',
+      });
+
+      const qRes = await fetch(`${baseUrl}/flights/${testFlightId}/boarding-queue`, {
+        headers: { Authorization: `Bearer ${tokenAdmin}` },
+      });
+      expect(qRes.status).toBe(200);
+      const qData = await qRes.json();
+
+      expect(Array.isArray(qData.not_arrived)).toBe(true);
+      expect(qData.not_arrived_count).toBe(qData.not_arrived.length);
+
+      // Confirmed booking appears in not_arrived, not in queue
+      const confInNotArrived = qData.not_arrived.find((p) => p.booking_id === bConfirmed.id);
+      expect(confInNotArrived).toBeDefined();
+      expect(confInNotArrived.booking_status).toBe('confirmed');
+      expect(confInNotArrived.passenger_name).toBeDefined();
+      expect(confInNotArrived.seat_number).toBeDefined();
+      expect(qData.queue.find((p) => p.booking_id === bConfirmed.id)).toBeUndefined();
+
+      // Checked-in booking appears in queue, not in not_arrived
+      expect(qData.queue.find((p) => p.booking_id === bCheckedIn.id)).toBeDefined();
+      expect(qData.not_arrived.find((p) => p.booking_id === bCheckedIn.id)).toBeUndefined();
+
+      // Cancelled booking does not appear in either
+      expect(qData.not_arrived.find((p) => p.booking_id === bCancelled.id)).toBeUndefined();
+      expect(qData.queue.find((p) => p.booking_id === bCancelled.id)).toBeUndefined();
+
+      // boarded_count and total still reflect queue only
+      expect(qData.total).toBe(qData.queue.length);
+      expect(qData.boarded_count).toBe(qData.queue.filter((r) => r.boarded).length);
+    });
   });
 
   describe('Part B: Assistance Requests Lifecycle, Roles, and Transitions', () => {

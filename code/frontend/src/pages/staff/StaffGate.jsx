@@ -5,7 +5,8 @@ import { styles, colors } from '../../styles.js';
 import { getBoardingGroupInfo } from '../../utils/assistanceValidation.js';
 
 export default function StaffGate() {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
+  const isReadOnly = user?.role === 'admin' || user?.role === 'ops_manager';
   const [inputVal, setInputVal] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -13,13 +14,17 @@ export default function StaffGate() {
 
   // Boarding queue state
   const [flights, setFlights] = useState([]);
+  const [flightsLoading, setFlightsLoading] = useState(true);
+  const [flightsError, setFlightsError] = useState(null);
   const [selectedFlightId, setSelectedFlightId] = useState('');
   const [queueData, setQueueData] = useState(null);
   const [queueLoading, setQueueLoading] = useState(false);
   const [queueError, setQueueError] = useState(null);
 
-  useEffect(() => {
+  const loadFlights = () => {
     if (!token) return;
+    setFlightsLoading(true);
+    setFlightsError(null);
     apiFetch('/flights?limit=50', { token })
       .then((data) => {
         const flightList = data.flights || [];
@@ -28,7 +33,17 @@ export default function StaffGate() {
           setSelectedFlightId(flightList[0].id);
         }
       })
-      .catch((err) => console.warn('Could not load flights for gate queue:', err.message));
+      .catch((err) => {
+        console.error('Could not load flights for gate boarding:', err);
+        setFlightsError('Something went wrong loading flights. Try again.');
+      })
+      .finally(() => {
+        setFlightsLoading(false);
+      });
+  };
+
+  useEffect(() => {
+    loadFlights();
   }, [token]);
 
   const loadQueue = (flightId) => {
@@ -40,7 +55,8 @@ export default function StaffGate() {
         setQueueData(data);
       })
       .catch((err) => {
-        setQueueError(err.message || 'Could not load boarding queue');
+        console.error('Could not load boarding queue:', err);
+        setQueueError('Something went wrong loading boarding queue. Try again.');
       })
       .finally(() => {
         setQueueLoading(false);
@@ -89,63 +105,85 @@ export default function StaffGate() {
     setSuccess(null);
   }
 
+  const checkedInCount = queueData
+    ? (queueData.queue || []).filter((p) => !p.boarded).length
+    : 0;
+  const boardedCount = queueData ? queueData.boarded_count || 0 : 0;
+  const notArrivedCount = queueData ? queueData.not_arrived_count || 0 : 0;
+  const readOnlyPassengers = queueData
+    ? [
+        ...(queueData.queue || []).map((p) => ({
+          ...p,
+          displayStatus: p.boarded ? 'Boarded' : 'Checked In',
+        })),
+        ...(queueData.not_arrived || []).map((p) => ({
+          ...p,
+          displayStatus: 'Not Arrived',
+        })),
+      ]
+    : [];
+
   return (
     <div style={{ maxWidth: '800px' }}>
       <div style={{ marginBottom: '24px' }}>
-        <h1 style={styles.title}>Gate Boarding Scanner</h1>
+        <h1 style={styles.title}>{isReadOnly ? 'Gate Boarding' : 'Gate Boarding Scanner'}</h1>
         <p style={styles.subtitle}>
-          Scan digital boarding pass QR codes or enter passenger booking references to authorize aircraft boarding.
+          {isReadOnly
+            ? 'Read-only boarding overview for the selected flight.'
+            : 'Scan digital boarding pass QR codes or enter passenger booking references to authorize aircraft boarding.'}
         </p>
       </div>
 
-      {/* Scanner & Input Card */}
-      <div style={{ ...styles.card, padding: '24px', marginBottom: '24px' }}>
-        <form onSubmit={handleBoard} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <span style={{ fontSize: '13px', fontWeight: 800, color: colors.ink }}>
-              Scanned QR Code URL or Booking Reference
-            </span>
-            <div style={{ display: 'flex', gap: '10px' }}>
-              <input
-                type="text"
-                value={inputVal}
-                onChange={(e) => setInputVal(e.target.value)}
-                placeholder="Paste scanned URL (http://.../verify/BK... or BK-XXXXX)"
-                autoFocus
-                style={{ ...styles.input, flex: 1, fontFamily: 'monospace', fontSize: '13px' }}
-                disabled={busy}
-              />
-              <button
-                type="submit"
-                className="btn-primary-aero"
-                disabled={busy || !inputVal.trim()}
-                style={{ minWidth: '160px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
-              >
-                <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>how_to_reg</span>
-                <span>{busy ? 'Verifying…' : 'Mark as Boarded'}</span>
-              </button>
-            </div>
-          </label>
+      {/* Scanner & Input Card (ground_crew only) */}
+      {!isReadOnly && (
+        <div style={{ ...styles.card, padding: '24px', marginBottom: '24px' }}>
+          <form onSubmit={handleBoard} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <span style={{ fontSize: '13px', fontWeight: 800, color: colors.ink }}>
+                Scanned QR Code URL or Booking Reference
+              </span>
+              <div style={{ display: 'flex', gap: '10px' }}>
+                <input
+                  type="text"
+                  value={inputVal}
+                  onChange={(e) => setInputVal(e.target.value)}
+                  placeholder="Paste scanned URL (http://.../verify/BK... or BK-XXXXX)"
+                  autoFocus
+                  style={{ ...styles.input, flex: 1, fontFamily: 'monospace', fontSize: '13px' }}
+                  disabled={busy}
+                />
+                <button
+                  type="submit"
+                  className="btn-primary-aero"
+                  disabled={busy || !inputVal.trim()}
+                  style={{ minWidth: '160px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
+                >
+                  <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>how_to_reg</span>
+                  <span>{busy ? 'Verifying…' : 'Mark as Boarded'}</span>
+                </button>
+              </div>
+            </label>
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div style={{ fontSize: '12px', color: colors.muted }}>
-              Supports direct hardware barcode scanner input, pasted verification URLs, or manual booking references.
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ fontSize: '12px', color: colors.muted }}>
+                Supports direct hardware barcode scanner input, pasted verification URLs, or manual booking references.
+              </div>
+              {(inputVal || error || success) && (
+                <button
+                  type="button"
+                  onClick={handleReset}
+                  style={{ background: 'none', border: 'none', color: colors.primary, fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
+                >
+                  Clear Scanner
+                </button>
+              )}
             </div>
-            {(inputVal || error || success) && (
-              <button
-                type="button"
-                onClick={handleReset}
-                style={{ background: 'none', border: 'none', color: colors.primary, fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
-              >
-                Clear Scanner
-              </button>
-            )}
-          </div>
-        </form>
-      </div>
+          </form>
+        </div>
+      )}
 
-      {/* Success Banner */}
-      {success && (
+      {/* Success Banner (ground_crew only) */}
+      {!isReadOnly && success && (
         <div style={{
           ...styles.card,
           borderLeft: `6px solid ${colors.success}`,
@@ -205,8 +243,8 @@ export default function StaffGate() {
         </div>
       )}
 
-      {/* Error / Refusal Banner */}
-      {error && (
+      {/* Error / Refusal Banner (ground_crew only) */}
+      {!isReadOnly && error && (
         <div style={{
           ...styles.card,
           borderLeft: `6px solid ${colors.danger}`,
@@ -274,13 +312,103 @@ export default function StaffGate() {
           </div>
         </div>
 
-        {queueError && <p style={styles.error}>{queueError}</p>}
+        {flightsError && (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', padding: '12px 16px', borderRadius: '10px', background: colors.dangerBg, color: colors.dangerText, marginBottom: '12px' }}>
+            <span style={{ fontSize: '13px', fontWeight: 600 }}>{flightsError}</span>
+            <button type="button" onClick={loadFlights} className="btn-glass" style={{ padding: '6px 12px', fontSize: '12px' }}>
+              Retry
+            </button>
+          </div>
+        )}
+
+        {!flightsLoading && !flightsError && flights.length === 0 && (
+          <div style={{ padding: '24px', textAlign: 'center', color: colors.muted, background: colors.surfaceLow, borderRadius: '12px' }}>
+            No flights available for boarding
+          </div>
+        )}
+
+        {queueError && (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', padding: '12px 16px', borderRadius: '10px', background: colors.dangerBg, color: colors.dangerText, marginBottom: '12px' }}>
+            <span style={{ fontSize: '13px', fontWeight: 600 }}>{queueError}</span>
+            <button
+              type="button"
+              onClick={() => selectedFlightId && loadQueue(selectedFlightId)}
+              className="btn-glass"
+              style={{ padding: '6px 12px', fontSize: '12px' }}
+            >
+              Retry
+            </button>
+          </div>
+        )}
 
         {queueLoading && !queueData && (
           <p style={{ color: colors.muted, fontSize: '13px', margin: '12px 0' }}>Loading boarding queue…</p>
         )}
 
-        {queueData && (
+        {queueData && isReadOnly && (
+          <div>
+            <div style={{ display: 'flex', gap: '12px', marginBottom: '14px', alignItems: 'center', flexWrap: 'wrap' }}>
+              <span className="status-pill status-pill-green">
+                Boarded: {boardedCount}
+              </span>
+              <span className="status-pill status-pill-blue">
+                Checked In: {checkedInCount}
+              </span>
+              <span className="status-pill" style={{ background: colors.surfaceLow, color: colors.slate }}>
+                Not Arrived: {notArrivedCount}
+              </span>
+            </div>
+
+            {readOnlyPassengers.length === 0 ? (
+              <div style={{ padding: '24px', textAlign: 'center', color: colors.muted, background: colors.surfaceLow, borderRadius: '12px' }}>
+                No passengers booked for flight #{queueData.flight?.flight_number || ''} yet.
+              </div>
+            ) : (
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                  <thead>
+                    <tr style={{ borderBottom: `2px solid ${colors.line}`, textAlign: 'left', color: colors.muted }}>
+                      <th style={{ padding: '10px 12px', fontWeight: 800, fontSize: '11px' }}>SEAT</th>
+                      <th style={{ padding: '10px 12px', fontWeight: 800, fontSize: '11px' }}>PASSENGER</th>
+                      <th style={{ padding: '10px 12px', fontWeight: 800, fontSize: '11px' }}>STATUS</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {readOnlyPassengers.map((p) => (
+                      <tr
+                        key={p.booking_id}
+                        style={{
+                          borderBottom: `1px solid ${colors.line}`,
+                          background: p.displayStatus === 'Boarded' ? 'rgba(16, 185, 129, 0.04)' : 'transparent',
+                        }}
+                      >
+                        <td style={{ padding: '12px', color: colors.ink, fontWeight: 800 }}>
+                          {p.seat_number || 'TBD'}
+                        </td>
+                        <td style={{ padding: '12px', fontWeight: 700, color: colors.ink }}>
+                          {p.passenger_name}
+                        </td>
+                        <td style={{ padding: '12px' }}>
+                          {p.displayStatus === 'Boarded' ? (
+                            <span className="status-pill status-pill-green">Boarded</span>
+                          ) : p.displayStatus === 'Checked In' ? (
+                            <span className="status-pill status-pill-blue">Checked In</span>
+                          ) : (
+                            <span className="status-pill" style={{ background: colors.surfaceLow, color: colors.slate }}>
+                              Not Arrived
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {queueData && !isReadOnly && (
           <div>
             <div style={{ display: 'flex', gap: '12px', marginBottom: '14px', alignItems: 'center' }}>
               <span className="status-pill status-pill-blue">
@@ -371,16 +499,10 @@ export default function StaffGate() {
       </div>
 
       {/* Quick Protocol Guidelines */}
-      <div style={{ ...styles.card, padding: '20px 24px', background: 'transparent', border: `1px dashed ${colors.line}` }}>
-        <div style={{ fontSize: '12px', fontWeight: 800, color: colors.slate, textTransform: 'uppercase', marginBottom: '8px' }}>
-          Boarding Bridge Protocol
-        </div>
-        <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '12px', color: colors.slate, lineHeight: 1.6 }}>
-          <li>Passenger must be in status <strong>CHECKED IN</strong> before boarding.</li>
-          <li>Digital QR signature verifies that the ticket has not been forged or duplicated.</li>
-          <li>Already boarded bookings will trigger a duplicate boarding alert (HTTP 409).</li>
-          <li>Boarding automatically locks if the flight has departed or has been cancelled.</li>
-        </ul>
+      <div style={{ ...styles.card, padding: '16px 20px', background: 'transparent', border: `1px dashed ${colors.line}` }}>
+        <p style={{ margin: 0, fontSize: '13px', color: colors.slate }}>
+          Passengers must be checked in before they can board.
+        </p>
       </div>
     </div>
   );
