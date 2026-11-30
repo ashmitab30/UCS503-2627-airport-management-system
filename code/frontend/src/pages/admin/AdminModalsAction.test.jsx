@@ -186,24 +186,40 @@ describe('Task 16c Part B: Admin Pages Dialogs & Action Buttons (RTL + jsdom)', 
 
   describe('3. Baggage Management Modal (Register Bag)', () => {
     it('opens and closes Register Bag modal upon clicking the button', async () => {
-      // Mock baggage list
-      apiFetch.mockResolvedValueOnce({
-        items: [
-          {
-            id: 1,
-            tag_number: '1000000001',
-            booking_id: 5,
+      // Mock baggage list and booking-lookup endpoint
+      apiFetch.mockImplementation((path) => {
+        if (path.startsWith('/baggage/booking-lookup')) {
+          return Promise.resolve({
+            id: 5,
             booking_ref: 'BK-1001',
-            passenger_name: 'Priya Sharma',
-            passenger_email: 'priya@test.com',
-            flight_number: 'AI-101',
-            weight: '18.5',
             status: 'checked_in',
-            last_scanned_location: 'Check-in Belt 4',
-            last_scanned_at: new Date().toISOString(),
-          },
-        ],
-        total: 1,
+            passenger_name: 'Priya Sharma',
+            flight_number: 'AI-101',
+            origin_code: 'DEL',
+            destination_code: 'BOM',
+            seat_number: '12A',
+            bag_count: 1,
+            max_bags_per_booking: 3,
+          });
+        }
+        return Promise.resolve({
+          items: [
+            {
+              id: 1,
+              tag_number: '1000000001',
+              booking_id: 5,
+              booking_ref: 'BK-1001',
+              passenger_name: 'Priya Sharma',
+              passenger_email: 'priya@test.com',
+              flight_number: 'AI-101',
+              weight: '18.5',
+              status: 'checked_in',
+              last_scanned_location: 'Check-in Belt 4',
+              last_scanned_at: new Date().toISOString(),
+            },
+          ],
+          total: 1,
+        });
       });
 
       render(
@@ -226,6 +242,19 @@ describe('Task 16c Part B: Admin Pages Dialogs & Action Buttons (RTL + jsdom)', 
       expect(screen.getByText('Register Checked Baggage')).toBeDefined();
       const backdrop = document.querySelector('.modal-backdrop');
       expect(backdrop).not.toBeNull();
+
+      // Look up booking via new GET /baggage/booking-lookup endpoint
+      const refInput = screen.getByPlaceholderText('e.g. BK-IN101');
+      fireEvent.change(refInput, { target: { value: 'BK-1001' } });
+      const verifyBtn = screen.getByRole('button', { name: /verify/i });
+      fireEvent.click(verifyBtn);
+
+      await waitFor(() => {
+        expect(screen.getByText(/Booking Verified \(BK-1001\)/i)).toBeDefined();
+      });
+      expect(apiFetch).toHaveBeenCalledWith('/baggage/booking-lookup?ref=BK-1001', {
+        token: 'mock-admin-token',
+      });
 
       // Close via Cancel button in dialog (or close 'X' button)
       const closeBtn = screen.getByRole('button', { name: /close/i });
