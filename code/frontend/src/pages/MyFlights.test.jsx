@@ -1,6 +1,8 @@
-import { describe, it, expect } from 'vitest';
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import React from 'react';
 import { renderToString } from 'react-dom/server';
+import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AuthProvider } from '../context/AuthContext.jsx';
 import { SocketProvider } from '../context/SocketContext.jsx';
@@ -202,7 +204,8 @@ describe('Task 12.1 Part A: MyFlights Render Crash & Awkward Data Regression Tes
         />
       );
 
-      expect(html).toContain('Connecting Flight Itineraries');
+      expect(html).not.toContain('Connecting Flight Itineraries');
+      expect(html).toContain('DEL → BOM → GOI');
       expect(html).toContain('BOM');
       expect(html).toContain('UK-101');
     });
@@ -260,5 +263,266 @@ describe('Task 12.1 Part A: MyFlights Render Crash & Awkward Data Regression Tes
       expect(html).toContain('18.50');
       expect(html).toContain('kg');
     });
+  });
+});
+
+function renderRTL(ui) {
+  return render(
+    <AuthProvider>
+      <SocketProvider>
+        <MemoryRouter>{ui}</MemoryRouter>
+      </SocketProvider>
+    </AuthProvider>
+  );
+}
+
+describe('MyFlights Clarity & Structure', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  const makeBooking = (overrides = {}) => {
+    const dep = overrides.scheduled_departure || new Date(Date.now() + 6 * 3600_000).toISOString();
+    const arr = overrides.scheduled_arrival || new Date(new Date(dep).getTime() + 2 * 3600_000).toISOString();
+    return {
+      id: 1,
+      flight_id: 101,
+      booking_ref: 'BK-001',
+      status: 'confirmed',
+      flight_number: '6E-101',
+      origin_code: 'DEL',
+      dest_code: 'BOM',
+      scheduled_departure: dep,
+      scheduled_arrival: arr,
+      price_cents: 450000,
+      passenger_name: 'Asha Rao',
+      seat_number: '1A',
+      seat_class: 'business',
+      flight_status: 'scheduled',
+      boarding_group: null,
+      ...overrides,
+    };
+  };
+
+  it('shows "Your next trip" card with View boarding pass only for checked_in or boarded, Check in when open, and Track flight otherwise', () => {
+    // 1. checked_in -> View boarding pass
+    const checkedInBooking = makeBooking({ id: 10, status: 'checked_in', seat_number: '1A', seat_class: 'business' });
+    const { unmount: u1 } = renderRTL(
+      <MyFlights initialBookings={[checkedInBooking]} initialConnections={[]} />
+    );
+    const nextSection1 = screen.getByLabelText('Your next trip');
+    expect(nextSection1.textContent).toContain('Your next trip');
+    expect(nextSection1.textContent).toContain('Seat 1A');
+    expect(nextSection1.textContent).toContain('Business');
+    expect(nextSection1.textContent).toContain('View boarding pass');
+    expect(nextSection1.textContent).not.toContain('Track flight');
+    u1();
+
+    // 2. confirmed & check-in open (within 24h) -> Check in (and NO boarding pass link anywhere)
+    const checkInOpenBooking = makeBooking({
+      id: 11,
+      status: 'confirmed',
+      scheduled_departure: new Date(Date.now() + 4 * 3600_000).toISOString(),
+    });
+    const { unmount: u2 } = renderRTL(
+      <MyFlights initialBookings={[checkInOpenBooking]} initialConnections={[]} />
+    );
+    const nextSection2 = screen.getByLabelText('Your next trip');
+    expect(nextSection2.textContent).toContain('Check in');
+    expect(nextSection2.textContent).not.toContain('View boarding pass');
+    expect(screen.queryByRole('link', { name: /boarding pass/i })).toBeNull();
+    u2();
+
+    // 3. confirmed & check-in closed (> 24h) -> Track flight
+    const futureBooking = makeBooking({
+      id: 12,
+      status: 'confirmed',
+      scheduled_departure: new Date(Date.now() + 48 * 3600_000).toISOString(),
+    });
+    renderRTL(<MyFlights initialBookings={[futureBooking]} initialConnections={[]} />);
+    const nextSection3 = screen.getByLabelText('Your next trip');
+    expect(nextSection3.textContent).toContain('Track flight');
+    expect(nextSection3.textContent).not.toContain('View boarding pass');
+  });
+
+  it('groups upcoming flights under Today, This week, and Later and allows collapsing each group', () => {
+    vi.useFakeTimers();
+    const fixedNow = new Date(2026, 11, 1, 10, 0, 0); // 1 Dec 2026, 10:00 AM local
+    vi.setSystemTime(fixedNow);
+
+    try {
+      const todayBooking = makeBooking({
+        id: 21,
+        booking_ref: 'BK-TODAY',
+        flight_number: 'AI-101',
+        scheduled_departure: new Date(fixedNow.getTime() + 2 * 3600_000).toISOString(),
+      });
+      const thisWeekBooking = makeBooking({
+        id: 22,
+        booking_ref: 'BK-WEEK',
+        flight_number: 'AI-202',
+        scheduled_departure: new Date(fixedNow.getTime() + 3 * 24 * 3600_000).toISOString(),
+      });
+      const laterBooking = makeBooking({
+        id: 23,
+        booking_ref: 'BK-LATER',
+        flight_number: 'AI-303',
+        scheduled_departure: new Date(fixedNow.getTime() + 14 * 24 * 3600_000).toISOString(),
+      });
+
+      renderRTL(
+        <MyFlights
+          initialBookings={[todayBooking, thisWeekBooking, laterBooking]}
+          initialConnections={[]}
+        />
+      );
+
+      const todayToggle = screen.getByRole('button', { name: /Today/i });
+      const weekToggle = screen.getByRole('button', { name: /This week/i });
+      const laterToggle = screen.getByRole('button', { name: /Later/i });
+
+      expect(todayToggle.getAttribute('aria-expanded')).toBe('true');
+      expect(weekToggle.getAttribute('aria-expanded')).toBe('true');
+      expect(laterToggle.getAttribute('aria-expanded')).toBe('true');
+
+      expect(screen.getAllByText('Ref BK-TODAY').length).toBeGreaterThanOrEqual(1);
+      expect(screen.getByText('Ref BK-WEEK')).toBeDefined();
+      expect(screen.getByText('Ref BK-LATER')).toBeDefined();
+
+      fireEvent.click(weekToggle);
+      expect(weekToggle.getAttribute('aria-expanded')).toBe('false');
+      expect(screen.queryByText('Ref BK-WEEK')).toBeNull();
+
+      fireEvent.click(weekToggle);
+      expect(weekToggle.getAttribute('aria-expanded')).toBe('true');
+      expect(screen.getByText('Ref BK-WEEK')).toBeDefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows plain-language at-risk and missed connection alerts with real numbers and no removed jargon', () => {
+    const inDep = new Date(Date.now() + 3 * 3600_000).toISOString();
+    const inArr = new Date(Date.now() + 5 * 3600_000).toISOString();
+    const outDep = new Date(Date.now() + 6 * 3600_000).toISOString();
+    const outArr = new Date(Date.now() + 8 * 3600_000).toISOString();
+
+    const b1 = makeBooking({ id: 31, status: 'checked_in', flight_number: 'AI-101', origin_code: 'DEL', dest_code: 'BOM', scheduled_departure: inDep, scheduled_arrival: inArr, seat_class: 'premium_economy', seat_number: '12C' });
+    const b2 = makeBooking({ id: 32, status: 'confirmed', flight_number: 'AI-202', origin_code: 'BOM', dest_code: 'GOI', scheduled_departure: outDep, scheduled_arrival: outArr });
+
+    const atRiskConn = {
+      id: 401,
+      status: 'at_risk',
+      hub_code: 'BOM',
+      hub_city: 'Mumbai',
+      min_connection_minutes: 60,
+      actual_connection_minutes: 25,
+      inbound_delay_minutes: 42,
+      inbound_booking_id: 31,
+      inbound_flight_number: 'AI-101',
+      inbound_origin_code: 'DEL',
+      inbound_departure: inDep,
+      inbound_arrival: inArr,
+      outbound_booking_id: 32,
+      outbound_flight_number: 'AI-202',
+      destination_code: 'GOI',
+      outbound_departure: outDep,
+      outbound_arrival: outArr,
+      outbound_status: 'scheduled',
+    };
+
+    const { container: c1, unmount: u1 } = renderRTL(
+      <MyFlights initialBookings={[b1, b2]} initialConnections={[atRiskConn]} />
+    );
+
+    const expectedAtRisk =
+      "Your connection in Mumbai is tight. Your first flight is 42 minutes late, so you'll have 25 minutes to change planes. You need at least 60 minutes.";
+    expect(c1.textContent).toContain(expectedAtRisk);
+    expect(screen.getAllByRole('button', { name: 'See other flights' }).length).toBeGreaterThanOrEqual(1);
+    expect(c1.textContent).toContain('Premium Economy');
+    expect(c1.textContent).toContain('Seat 12C');
+    expect(c1.textContent).toContain('Delayed 42 min');
+    expect(c1.textContent).toContain('Boarding pass (AI-101)');
+    expect(c1.textContent).not.toContain('Boarding pass (AI-202)');
+
+    const removedStrings = [
+      'Seamless Connect',
+      'Guarantee',
+      'zero-penalty protection',
+      '₹0 rebooking',
+      'Passenger Protection Guarantee',
+      'MCT',
+      'buffer',
+      'layover deficit',
+      'transfer window',
+      'Inbound Segment',
+      'Outbound Segment',
+      'Itinerary Route',
+      'Transfer Hub',
+    ];
+    for (const s of removedStrings) {
+      expect(c1.textContent).not.toContain(s);
+    }
+    u1();
+
+    // Missed connection with delayed inbound flight -> no green On Schedule badge on delayed flight
+    const missedConn = {
+      ...atRiskConn,
+      id: 402,
+      status: 'missed',
+      actual_connection_minutes: 10,
+      inbound_delay_minutes: 38,
+    };
+
+    const { container: c2 } = renderRTL(
+      <MyFlights initialBookings={[b1, b2]} initialConnections={[missedConn]} />
+    );
+
+    expect(c2.textContent).toContain(
+      "You'll miss your connecting flight AI-202. We can rebook you on another flight."
+    );
+    expect(c2.textContent).toContain('Delayed 38 min');
+    expect(c2.textContent).not.toContain('On Schedule');
+  });
+
+  it('opens the Remove connection confirmation dialog explaining what it does', () => {
+    const inDep = new Date(Date.now() + 3 * 3600_000).toISOString();
+    const inArr = new Date(Date.now() + 5 * 3600_000).toISOString();
+    const outDep = new Date(Date.now() + 7 * 3600_000).toISOString();
+    const outArr = new Date(Date.now() + 9 * 3600_000).toISOString();
+
+    const b1 = makeBooking({ id: 41, status: 'confirmed', flight_number: 'UK-101', origin_code: 'DEL', dest_code: 'BOM', scheduled_departure: inDep, scheduled_arrival: inArr });
+    const b2 = makeBooking({ id: 42, status: 'confirmed', flight_number: 'UK-202', origin_code: 'BOM', dest_code: 'BLR', scheduled_departure: outDep, scheduled_arrival: outArr });
+
+    const conn = {
+      id: 501,
+      status: 'on_track',
+      hub_code: 'BOM',
+      min_connection_minutes: 60,
+      actual_connection_minutes: 120,
+      inbound_delay_minutes: 0,
+      inbound_booking_id: 41,
+      inbound_flight_number: 'UK-101',
+      inbound_origin_code: 'DEL',
+      inbound_departure: inDep,
+      inbound_arrival: inArr,
+      outbound_booking_id: 42,
+      outbound_flight_number: 'UK-202',
+      destination_code: 'BLR',
+      outbound_departure: outDep,
+      outbound_arrival: outArr,
+      outbound_status: 'scheduled',
+    };
+
+    renderRTL(<MyFlights initialBookings={[b1, b2]} initialConnections={[conn]} />);
+
+    const removeBtn = screen.getByRole('button', { name: /remove connection/i });
+    fireEvent.click(removeBtn);
+
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.textContent).toContain('Remove connection');
+    expect(dialog.textContent).toContain(
+      'Removing this connection only unlinks the two flights from each other. Both of your flight bookings will stay confirmed and active.'
+    );
   });
 });
