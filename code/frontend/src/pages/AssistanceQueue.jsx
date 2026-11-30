@@ -38,6 +38,7 @@ export default function AssistanceQueue({ token: tokenProp }) {
 
   const load = useCallback(() => {
     if (!token) return;
+    setError(null);
     const params = new URLSearchParams();
     if (statusFilter) params.append('status', statusFilter);
     if (typeFilter) params.append('type', typeFilter);
@@ -45,7 +46,10 @@ export default function AssistanceQueue({ token: tokenProp }) {
 
     apiFetch(`/bookings/assistance/all?${params.toString()}`, { token })
       .then((data) => setRequests(data.requests || []))
-      .catch((err) => setError(err.message));
+      .catch((err) => {
+        console.error('Failed to load assistance requests:', err);
+        setError('Something went wrong loading assistance requests. Try again.');
+      });
   }, [token, statusFilter, typeFilter, flightSearch]);
 
   useEffect(() => {
@@ -220,8 +224,15 @@ export default function AssistanceQueue({ token: tokenProp }) {
         )}
       </div>
 
-      {error && <p style={styles.error}>{error}</p>}
-      {requests === null && <p style={styles.muted}>Loading assistance requests…</p>}
+      {error && (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', padding: '12px 16px', borderRadius: '10px', backgroundColor: 'rgba(239, 68, 68, 0.1)', color: '#b91c1c', marginBottom: '16px' }}>
+          <span style={{ fontSize: '13.5px', fontWeight: 600 }}>{error}</span>
+          <button type="button" onClick={load} className="btn-glass" style={{ padding: '6px 12px', fontSize: '12px' }}>
+            Retry
+          </button>
+        </div>
+      )}
+      {!error && requests === null && <p style={styles.muted}>Loading assistance requests…</p>}
       {requests && requests.length === 0 && (
         <div style={{ padding: '28px', textAlign: 'center', color: 'var(--color-slate)', background: 'var(--color-surface-low)', borderRadius: '14px' }}>
           <span className="material-symbols-outlined" style={{ fontSize: '36px', color: 'var(--color-success)', marginBottom: '6px' }}>

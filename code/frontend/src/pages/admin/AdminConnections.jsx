@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { apiFetch } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { useSocket, LiveStatusPill } from '../../context/SocketContext.jsx';
+import { useSocket } from '../../context/SocketContext.jsx';
 import { formatINR, formatDate, formatTime, dayOffsetLabel } from '../../utils/format.js';
 import UnlinkConnectionModal from '../../components/connections/UnlinkConnectionModal.jsx';
 import AddConnectionModal from '../../components/connections/AddConnectionModal.jsx';
@@ -43,7 +43,8 @@ export default function AdminConnections() {
       setConnections(data.connections || []);
       setHubs(data.hubs || []);
     } catch (err) {
-      setError(err.message || 'Failed to load connections at risk');
+      console.error('Failed to load connections at risk:', err);
+      setError('Something went wrong loading connections. Try again.');
     } finally {
       setLoading(false);
     }
@@ -78,21 +79,16 @@ export default function AdminConnections() {
       {/* Operational Alert Masthead */}
       <section className="flex flex-col xl:flex-row xl:items-end justify-between gap-4 pb-2">
         <div className="space-y-1.5">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-xs font-bold uppercase tracking-wider">
-            <span className="material-symbols-outlined text-[16px] text-blue-600">security_update_warning</span>
-            <span>Transit Concourse Telemetry</span>
-          </div>
           <h1 className="text-2xl font-black text-slate-900 tracking-tight font-display">
             Connections at Risk
           </h1>
           <p className="text-sm text-slate-500 max-w-2xl">
-            Live hub transit buffer monitoring, minimum connection time (MCT) violations, and passenger connection status.
+            Passengers whose connecting flight is at risk because the first flight is late.
           </p>
         </div>
 
         {/* Actions & Refresh */}
         <div className="flex flex-wrap items-center gap-3">
-          <LiveStatusPill />
           <button
             onClick={() => setShowAddModal(true)}
             type="button"
@@ -151,14 +147,14 @@ export default function AdminConnections() {
             <span className="text-3xl font-extrabold text-slate-900 font-display">{metrics.monitored}</span>
             <span className="text-xs font-semibold text-slate-500">Active Itineraries</span>
           </div>
-          <div className="mt-2 flex items-center gap-1.5 text-xs text-slate-500">
-            <span className="w-1.5 h-1.5 rounded-full bg-blue-600"></span>
-            <span>
-              {hubs.length > 0
-                ? `Hubs: ${hubs.map((h) => `${h.code} (${h.min_connection_minutes}m)`).join(', ')}`
-                : 'Hubs: Transit Concourse Telemetry'}
-            </span>
-          </div>
+          {hubs.length > 0 && (
+            <div className="mt-2 flex items-center gap-1.5 text-xs text-slate-500">
+              <span className="w-1.5 h-1.5 rounded-full bg-blue-600"></span>
+              <span>
+                {`Hubs: ${hubs.map((h) => `${h.code} (${h.min_connection_minutes}m)`).join(', ')}`}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Card 2: At Risk (< MCT) */}
@@ -171,7 +167,7 @@ export default function AdminConnections() {
           </div>
           <div className="mt-3 flex items-baseline gap-2">
             <span className="text-3xl font-extrabold text-amber-950 font-display">{metrics.at_risk}</span>
-            <span className="text-xs font-bold text-amber-700">Layover Deficit</span>
+            <span className="text-xs font-bold text-amber-700">Not enough time</span>
           </div>
           <div className="mt-2 flex items-center gap-1.5">
             <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">
@@ -213,7 +209,7 @@ export default function AdminConnections() {
           </div>
           <div className="mt-2 flex items-center gap-1.5 text-xs text-emerald-700 font-medium">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
-            <span>Zero-Fee Guarantee • Fare Difference Applied</span>
+            <span>Fare difference applied</span>
           </div>
         </div>
       </section>
@@ -294,9 +290,21 @@ export default function AdminConnections() {
 
       {/* Error callout */}
       {error && (
-        <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm flex items-start gap-2">
-          <span className="material-symbols-outlined text-[18px] text-rose-600 shrink-0">error</span>
-          <span>{error}</span>
+        <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm flex items-center justify-between gap-3">
+          <div className="flex items-start gap-2">
+            <span className="material-symbols-outlined text-[18px] text-rose-600 shrink-0">error</span>
+            <span>{error}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setLoading(true);
+              loadConnections();
+            }}
+            className="px-3 py-1.5 rounded-lg bg-white border border-rose-200 text-rose-800 text-xs font-bold hover:bg-rose-100 shrink-0"
+          >
+            Retry
+          </button>
         </div>
       )}
 

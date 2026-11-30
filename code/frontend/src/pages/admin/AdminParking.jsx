@@ -31,6 +31,7 @@ export default function AdminParking() {
   // Global inline feedback
   const [actionSuccess, setActionSuccess] = useState(null);
   const [actionError, setActionError] = useState(null);
+  const [loadError, setLoadError] = useState(null);
   const [busyId, setBusyId] = useState(null);
 
   // Load airports
@@ -75,7 +76,7 @@ export default function AdminParking() {
   // Load bookings list with filters
   const loadBookings = async () => {
     setBookingsLoading(true);
-    setActionError(null);
+    setLoadError(null);
     try {
       const params = new URLSearchParams();
       if (statusFilter !== 'all') params.set('status', statusFilter);
@@ -92,7 +93,8 @@ export default function AdminParking() {
       setBookings(data.items || []);
       setTotalBookings(data.total || 0);
     } catch (err) {
-      setActionError(err.message || 'Failed to load bookings');
+      console.error('Failed to load parking bookings:', err);
+      setLoadError('Something went wrong loading parking bookings. Try again.');
     } finally {
       setBookingsLoading(false);
     }
@@ -232,6 +234,26 @@ export default function AdminParking() {
         <div style={{ ...styles.card, padding: '12px 18px', backgroundColor: 'rgba(16, 185, 129, 0.1)', borderColor: 'rgba(16, 185, 129, 0.3)', color: '#047857', marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '10px' }}>
           <span className="material-symbols-outlined">check_circle</span>
           <span style={{ fontSize: '13.5px', fontWeight: 600 }}>{actionSuccess}</span>
+        </div>
+      )}
+
+      {loadError && (
+        <div style={{ ...styles.card, padding: '12px 18px', backgroundColor: 'rgba(239, 68, 68, 0.1)', borderColor: 'rgba(239, 68, 68, 0.3)', color: '#b91c1c', marginBottom: '20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <span className="material-symbols-outlined">error</span>
+            <span style={{ fontSize: '13.5px', fontWeight: 600 }}>{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              loadLots();
+              loadBookings();
+            }}
+            className="btn-glass"
+            style={{ padding: '6px 12px', fontSize: '12px' }}
+          >
+            Retry
+          </button>
         </div>
       )}
 

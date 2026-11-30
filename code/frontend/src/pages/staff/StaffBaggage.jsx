@@ -81,7 +81,8 @@ export default function StaffBaggage() {
       setBaggageList(data.items || []);
       setTotalCount(data.total || 0);
     } catch (err) {
-      setError(err.message || 'Failed to load baggage list');
+      console.error('Failed to load baggage:', err);
+      setError('Something went wrong loading baggage. Try again.');
     } finally {
       setLoading(false);
     }
@@ -117,8 +118,13 @@ export default function StaffBaggage() {
       const data = await apiFetch(`/baggage/${encodeURIComponent(tag.trim())}`, { token });
       setTagLookupResult(data);
     } catch (err) {
+      console.error('Tag lookup failed:', err);
       setTagLookupResult(null);
-      setTagLookupError(err.message || 'Baggage tag not found');
+      setTagLookupError(
+        err?.status === 404 || /not found/i.test(err?.message || '')
+          ? `Bag tag "${tag.trim()}" not found.`
+          : 'Something went wrong looking up that bag tag. Try again.'
+      );
     } finally {
       setTagLookupLoading(false);
     }
@@ -298,9 +304,14 @@ export default function StaffBaggage() {
       )}
 
       {error && (
-        <div style={{ ...styles.card, padding: '12px 18px', backgroundColor: 'rgba(239, 68, 68, 0.1)', borderColor: 'rgba(239, 68, 68, 0.3)', color: '#b91c1c', marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <span className="material-symbols-outlined">error</span>
-          <span style={{ fontSize: '13.5px', fontWeight: 600 }}>{error}</span>
+        <div style={{ ...styles.card, padding: '12px 18px', backgroundColor: 'rgba(239, 68, 68, 0.1)', borderColor: 'rgba(239, 68, 68, 0.3)', color: '#b91c1c', marginBottom: '20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <span className="material-symbols-outlined">error</span>
+            <span style={{ fontSize: '13.5px', fontWeight: 600 }}>{error}</span>
+          </div>
+          <button type="button" onClick={loadBaggage} className="btn-glass" style={{ padding: '6px 12px', fontSize: '12px' }}>
+            Retry
+          </button>
         </div>
       )}
 
@@ -310,7 +321,13 @@ export default function StaffBaggage() {
           <span className="material-symbols-outlined" style={{ fontSize: '20px', color: colors.primary }}>qr_code_scanner</span>
           <span>Quick Tag Scanner &amp; Verification</span>
         </div>
-        <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleLookupTag(searchTerm);
+          }}
+          style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}
+        >
           <input
             type="text"
             placeholder="Scan or enter 10-digit Tag Number (e.g. 1000001001)"
@@ -318,8 +335,18 @@ export default function StaffBaggage() {
             onChange={(e) => setSearchTerm(e.target.value)}
             style={{ ...styles.input, flex: '1 1 300px', fontFamily: 'monospace' }}
           />
+          <button
+            type="submit"
+            disabled={tagLookupLoading || !searchTerm.trim()}
+            className="btn-primary-aero"
+            style={{ padding: '10px 18px', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '6px' }}
+          >
+            <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>qr_code_scanner</span>
+            <span>{tagLookupLoading ? 'Scanning…' : 'Scan'}</span>
+          </button>
           {searchTerm && (
             <button
+              type="button"
               onClick={() => {
                 setSearchTerm('');
                 setTagLookupResult(null);
@@ -331,11 +358,20 @@ export default function StaffBaggage() {
               Clear
             </button>
           )}
-        </div>
+        </form>
+
+        {tagLookupError && (
+          <div style={{ marginTop: '12px', padding: '10px 14px', borderRadius: '10px', background: 'rgba(239, 68, 68, 0.08)', color: '#b91c1c', fontSize: '13px', fontWeight: 600 }}>
+            {tagLookupError}
+          </div>
+        )}
 
         {/* Tag direct lookup result if available */}
         {tagLookupResult && (
           <div style={{ marginTop: '16px', padding: '16px', background: 'var(--color-surface-low)', borderRadius: '12px', border: '1px solid rgba(226, 232, 240, 0.9)' }}>
+            <div style={{ fontSize: '13px', fontWeight: 700, color: '#047857', marginBottom: '10px' }}>
+              Found bag #{tagLookupResult.tag_number} — Status: {BAGGAGE_STATUS_LABELS[tagLookupResult.status] || tagLookupResult.status}
+            </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px', marginBottom: '12px' }}>
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -397,30 +433,28 @@ export default function StaffBaggage() {
       </div>
 
       {/* Filter Tabs */}
-      <div style={{ display: 'flex', gap: '8px', marginBottom: '16px', overflowX: 'auto', paddingBottom: '4px' }}>
+      <div className="inline-flex p-1 bg-slate-100 rounded-full mb-4 flex-wrap gap-1" role="tablist">
         <button
+          type="button"
           onClick={() => setStatusFilter('all')}
-          className="btn-glass"
-          style={{
-            padding: '8px 16px',
-            fontSize: '12px',
-            backgroundColor: statusFilter === 'all' ? 'var(--color-primary)' : undefined,
-            color: statusFilter === 'all' ? '#fff' : undefined,
-          }}
+          className={`px-4 py-1.5 rounded-full text-xs font-bold transition-all ${
+            statusFilter === 'all'
+              ? 'bg-blue-600 text-white shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
         >
           All Baggage ({totalCount})
         </button>
         {BAGGAGE_STATUSES.map((st) => (
           <button
+            type="button"
             key={st}
             onClick={() => setStatusFilter(st)}
-            className="btn-glass"
-            style={{
-              padding: '8px 16px',
-              fontSize: '12px',
-              backgroundColor: statusFilter === st ? 'var(--color-primary)' : undefined,
-              color: statusFilter === st ? '#fff' : undefined,
-            }}
+            className={`px-4 py-1.5 rounded-full text-xs font-bold transition-all ${
+              statusFilter === st
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
           >
             {BAGGAGE_STATUS_LABELS[st]}
           </button>

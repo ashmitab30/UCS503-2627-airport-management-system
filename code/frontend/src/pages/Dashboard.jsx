@@ -175,31 +175,15 @@ export default function Dashboard() {
         {/* ============================================================== */}
         {user.role === 'passenger' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
-            {/* Top Greeting & Live Zulu Dispatch Bar */}
+            {/* Top Greeting */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '1rem' }}>
               <div>
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '11px', fontWeight: 800, color: 'var(--color-secondary)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '4px' }}>
-                  <span className="dot-indicator green" />
-                  Flight Operations Live Sync
-                </div>
                 <h1 style={{ fontSize: '2.4rem', fontWeight: 800, margin: '0', letterSpacing: '-0.025em', fontFamily: 'var(--font-display)' }}>
                   Welcome back, {user.name}
                 </h1>
                 <p style={{ color: 'var(--color-on-surface-variant)', fontSize: '1rem', marginTop: '4px', margin: 0 }}>
                   Your active itinerary and scheduled flight management portal.
                 </p>
-              </div>
-
-              <div className="zulu-timer-chip">
-                <span className="pulse-radar-dot" />
-                <div style={{ display: 'flex', flexDirection: 'column' }}>
-                  <span style={{ fontSize: '10px', fontWeight: 800, textTransform: 'uppercase', color: 'var(--color-outline)' }}>
-                    UTC Dispatch Time
-                  </span>
-                  <span style={{ fontSize: '15px', fontWeight: 800, fontFamily: 'var(--font-display)', color: 'var(--color-on-surface)' }} className="telemetry">
-                    {zuluTime}
-                  </span>
-                </div>
               </div>
             </div>
 
@@ -1148,8 +1132,8 @@ export function StaffManagement({ token }) {
                       {resendingId === e.id
                         ? 'Resending…'
                         : cooldowns[e.id] > 0
-                        ? `Wait ${cooldowns[e.id]}s`
-                        : 'Resend credentials'}
+                          ? `Wait ${cooldowns[e.id]}s`
+                          : 'Resend credentials'}
                     </button>
                     {resendStatus[e.id] && (
                       <div

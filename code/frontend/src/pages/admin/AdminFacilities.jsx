@@ -89,7 +89,8 @@ export default function AdminFacilities() {
       setFacilities(data.facilities || []);
       setTotalFacilities(data.total || (data.facilities ? data.facilities.length : 0));
     } catch (err) {
-      setError(err.message || 'Could not load facilities');
+      console.error('Could not load facilities:', err);
+      setError('Something went wrong loading facilities. Try again.');
     } finally {
       setLoading(false);
     }
@@ -559,8 +560,11 @@ export default function AdminFacilities() {
         )}
 
         {error && (
-          <div style={{ padding: '24px', textAlign: 'center', color: '#dc2626', fontSize: '13.5px' }}>
-            {error}
+          <div style={{ padding: '24px', textAlign: 'center', color: '#dc2626', fontSize: '13.5px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px' }}>
+            <span>{error}</span>
+            <button type="button" onClick={loadFacilities} className="btn-glass" style={{ padding: '6px 14px', fontSize: '12px' }}>
+              Retry
+            </button>
           </div>
         )}
 
