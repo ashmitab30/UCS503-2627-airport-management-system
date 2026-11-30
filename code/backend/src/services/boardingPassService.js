@@ -44,10 +44,25 @@ export async function streamBoardingPassPdf(bookingId, res) {
   );
 
   if (rows.length === 0) {
-    throw new Error('Booking not found');
+    const err = new Error('Booking not found');
+    err.status = 404;
+    throw err;
   }
 
   const b = rows[0];
+
+  if (b.status === 'confirmed') {
+    const err = new Error('Check in first to get your boarding pass');
+    err.status = 409;
+    err.code = 'NOT_CHECKED_IN';
+    throw err;
+  }
+
+  if (!['checked_in', 'boarded'].includes(b.status)) {
+    const err = new Error('Booking not found');
+    err.status = 404;
+    throw err;
+  }
 
   if (hasDeparted(b)) {
     throw new Error('Flight has already departed');
