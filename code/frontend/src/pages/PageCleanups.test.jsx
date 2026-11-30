@@ -206,6 +206,81 @@ describe('Page cleanups, role views, and error states', () => {
     });
   });
 
+  it('StaffBaggage Register Bag modal shows seat number on booking confirmation, friendly error if not checked in, and generated tag on success', async () => {
+    mockUser = { id: 2, name: 'Admin', role: 'admin' };
+    apiFetch.mockImplementation((path, opts = {}) => {
+      if (path.startsWith('/baggage?')) return Promise.resolve({ items: [], total: 0 });
+      if (path.startsWith('/bookings?search=BK-CONF')) {
+        return Promise.resolve({
+          bookings: [
+            {
+              id: 20,
+              booking_ref: 'BK-CONF',
+              status: 'confirmed',
+              flight_number: 'AI-202',
+              passenger_name: 'Asha Rao',
+              seat_number: '14A',
+            },
+          ],
+        });
+      }
+      if (path.startsWith('/bookings?search=BK-OK')) {
+        return Promise.resolve({
+          bookings: [
+            {
+              id: 21,
+              booking_ref: 'BK-OK',
+              status: 'checked_in',
+              flight_number: 'AI-202',
+              passenger_name: 'Asha Rao',
+              seat_number: '14A',
+              origin_code: 'DEL',
+            },
+          ],
+        });
+      }
+      if (path === '/bookings/21/baggage' && opts.method === 'POST') {
+        return Promise.resolve({
+          id: 99,
+          tag_number: '1234567890',
+          status: 'checked_in',
+          weight: 18.5,
+          booking_id: 21,
+        });
+      }
+      return Promise.resolve({});
+    });
+
+    render(<MemoryRouter><StaffBaggage /></MemoryRouter>);
+
+    fireEvent.click(screen.getByRole('button', { name: /Register Bag/i }));
+
+    const refInput = screen.getByPlaceholderText(/e\.g\. BK-IN101/i);
+    fireEvent.change(refInput, { target: { value: 'BK-CONF' } });
+    fireEvent.click(screen.getByRole('button', { name: /Verify/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/must complete web check-in before baggage can be registered/i)).toBeDefined();
+    });
+
+    fireEvent.change(refInput, { target: { value: 'BK-OK' } });
+    fireEvent.click(screen.getByRole('button', { name: /Verify/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Booking Verified \(BK-OK\)/i)).toBeDefined();
+    });
+    expect(screen.getByText('14A')).toBeDefined();
+    expect(screen.getByText(/Asha Rao/i)).toBeDefined();
+
+    const weightInput = screen.getByPlaceholderText(/e\.g\. 18\.5/i);
+    fireEvent.change(weightInput, { target: { value: '18.5' } });
+    fireEvent.click(screen.getByRole('button', { name: /Generate Tag & Register/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Baggage registered successfully! Tag #1234567890/i)).toBeDefined();
+    });
+  });
+
   it('Error states show Retry button and never expose raw database error text', async () => {
     const rawDbError = 'relation "secret_db_table" does not exist';
     apiFetch.mockRejectedValue(new Error(rawDbError));
