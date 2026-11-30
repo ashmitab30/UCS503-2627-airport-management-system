@@ -637,7 +637,7 @@ export default function StaffBaggage() {
                   <div style={{ fontWeight: 800, color: colors.primary, marginBottom: '2px' }}>
                     ✓ Booking Verified ({regBookingData.booking_ref})
                   </div>
-                  <div>Flight: <strong>{regBookingData.flight_number}</strong> • Status: <strong style={{ color: '#0284c7' }}>{regBookingData.status}</strong></div>
+                  <div>Flight: <strong>{regBookingData.flight_number}</strong> • Seat: <strong>{regBookingData.seat_number || '—'}</strong> • Status: <strong style={{ color: '#0284c7' }}>{regBookingData.status}</strong></div>
                   <div>Passenger: {regBookingData.passenger_name || 'Checked-in Passenger'}</div>
                 </div>
               )}
