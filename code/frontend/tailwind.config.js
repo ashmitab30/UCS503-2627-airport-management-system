@@ -81,6 +81,9 @@ export default {
       borderWidth: {
         3: '3px',
       },
+      borderRadius: {
+        card: '2rem',
+      },
       spacing: {
         '0.2': '0.05rem',
       },
