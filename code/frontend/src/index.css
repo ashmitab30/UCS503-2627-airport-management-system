@@ -182,16 +182,67 @@ a:hover {
   left: 0;
   right: 0;
   z-index: 50;
-  height: 72px;
+  min-height: 72px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 32px;
   background: rgba(255, 255, 255, 0.88);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
   border-bottom: 1px solid rgba(226, 232, 240, 0.85);
   box-shadow: 0 4px 20px -2px rgba(6, 27, 58, 0.04);
+}
+
+.site-header-inner {
+  width: 100%;
+  max-width: 1800px;
+  margin: 0 auto;
+  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+
+.site-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.header-user-name {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--color-on-surface);
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (min-width: 640px) {
+  .site-header-inner {
+    padding: 10px 32px;
+  }
+
+  .site-header-actions {
+    gap: 16px;
+  }
+
+  .header-user-name {
+    max-width: none;
+  }
+}
+
+@media (min-width: 1024px) {
+  .site-header-inner {
+    padding: 0 32px;
+    min-height: 72px;
+    flex-wrap: nowrap;
+  }
 }
 
 .site-header .brand {
@@ -238,24 +289,43 @@ a:hover {
 }
 
 .site-nav-pill-group {
+  order: 3;
+  width: 100%;
   display: flex;
   align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
   gap: 4px;
   padding: 4px 6px;
   background: var(--color-surface-low);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-lg);
   border: 1px solid rgba(226, 232, 240, 0.6);
 }
 
 .site-nav-link {
-  padding: 7px 18px;
+  padding: 6px 12px;
   border-radius: var(--radius-full);
   font-family: var(--font-display);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--color-on-surface-variant);
   transition: all 0.15s ease;
   text-decoration: none;
+  white-space: nowrap;
+}
+
+@media (min-width: 1024px) {
+  .site-nav-pill-group {
+    order: 0;
+    width: auto;
+    flex-wrap: nowrap;
+    border-radius: var(--radius-full);
+  }
+
+  .site-nav-link {
+    padding: 7px 18px;
+    font-size: 13px;
+  }
 }
 .site-nav-link:hover {
   color: var(--color-on-surface);
