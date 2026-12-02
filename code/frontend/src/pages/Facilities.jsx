@@ -3,6 +3,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { useSocket } from '../context/SocketContext.jsx';
 import { apiFetch } from '../api/client.js';
 import SiteHeader from './SiteHeader.jsx';
+import PageContainer from '../components/common/PageContainer.jsx';
 import EmptyState from '../components/common/EmptyState.jsx';
 import {
   FACILITY_TYPES,
@@ -142,7 +143,7 @@ export default function Facilities() {
     <div className="min-h-screen bg-surface text-on-surface flex flex-col">
       <SiteHeader />
 
-      <main className="w-full max-w-7xl mx-auto px-5 sm:px-8 lg:px-12 py-8 flex-1">
+      <PageContainer>
         {/* Header Area */}
         <div className="flex flex-col gap-2 mb-6">
           <div className="flex items-center gap-1 text-on-surface-variant text-[11px] leading-[16px] tracking-[0.03em] font-semibold">
@@ -417,7 +418,7 @@ export default function Facilities() {
             })}
           </div>
         )}
-      </main>
+      </PageContainer>
     </div>
   );
 }

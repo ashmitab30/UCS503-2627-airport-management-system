@@ -1,17 +1,33 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useSocket } from '../context/SocketContext.jsx';
 import { apiFetch } from '../api/client.js';
 import SiteHeader from './SiteHeader.jsx';
+import PageContainer from '../components/common/PageContainer.jsx';
 import AirportSelect from '../components/common/AirportSelect.jsx';
 import DateTimePicker from '../components/common/DateTimePicker.jsx';
-import { styles, colors } from '../styles.js';
-import { formatINR, formatDate, formatTime } from '../utils/format.js';
+import { formatINR } from '../utils/format.js';
 import {
   validateVehiclePlate,
   calculateParkingPrice,
-  getParkingStatusBadgeStyle,
 } from '../utils/parkingValidation.js';
+import ParkingZoneGrid from './parking/ParkingZoneGrid.jsx';
+import ParkingReservationsList from './parking/ParkingReservationsList.jsx';
+import ParkingPriceEstimate from './parking/ParkingPriceEstimate.jsx';
+import { BookingSuccessModal, CancelReservationModal } from './parking/ParkingModals.jsx';
+
+const PAYMENT_OPTIONS = [
+  {
+    value: 'mock_card',
+    label: 'Credit / Debit Card (simulated payment)',
+    icon: 'credit_card',
+  },
+  {
+    value: 'upi',
+    label: 'UPI / Net Banking (simulated payment)',
+    icon: 'account_balance',
+  },
+];
 
 // Default initial date-time strings: tomorrow 10:00 to tomorrow 18:00
 function getTomorrowDateTime(hours = 10, minutes = 0) {
@@ -23,47 +39,65 @@ function getTomorrowDateTime(hours = 10, minutes = 0) {
 }
 
 export default function PassengerParking() {
-  const { token, user } = useAuth();
+  const { token } = useAuth();
   const { socket } = useSocket();
 
-  // Search form
+  const [airports, setAirports] = useState([]);
   const [selectedAirportId, setSelectedAirportId] = useState('');
   const [fromDateTime, setFromDateTime] = useState(getTomorrowDateTime(10, 0));
   const [untilDateTime, setUntilDateTime] = useState(getTomorrowDateTime(18, 0));
-  const [searchLoading, setSearchLoading] = useState(false);
-  const [searchError, setSearchError] = useState(null);
-  const [availableLots, setAvailableLots] = useState(null);
 
-  // Booking modal
-  const [bookingModalLot, setBookingModalLot] = useState(null);
+  const [lots, setLots] = useState([]);
+  const [lotsLoading, setLotsLoading] = useState(false);
+  const [lotsError, setLotsError] = useState(null);
+  const [selectedLotId, setSelectedLotId] = useState('');
+
   const [vehicleNumber, setVehicleNumber] = useState('');
   const [vehicleError, setVehicleError] = useState(null);
   const [paymentMethod, setPaymentMethod] = useState('mock_card');
   const [bookingSubmitting, setBookingSubmitting] = useState(false);
   const [bookingError, setBookingError] = useState(null);
-
-  // Booking success confirmation
   const [confirmationData, setConfirmationData] = useState(null);
 
-  // User bookings list ("My Parking")
   const [myBookings, setMyBookings] = useState([]);
   const [myBookingsLoading, setMyBookingsLoading] = useState(true);
+  const [myBookingsError, setMyBookingsError] = useState(null);
   const [actionMessage, setActionMessage] = useState(null);
-  const [actionError, setActionError] = useState(null);
 
-  // Cancel modal
   const [cancelTargetBooking, setCancelTargetBooking] = useState(null);
   const [cancelSubmitting, setCancelSubmitting] = useState(false);
   const [cancelError, setCancelError] = useState(null);
 
+  // Load airports once
+  useEffect(() => {
+    let isMounted = true;
+    apiFetch('/airports', { token })
+      .then((data) => {
+        if (!isMounted) return;
+        const list = data.airports || [];
+        setAirports(list);
+        if (list.length > 0 && !selectedAirportId) {
+          setSelectedAirportId(String(list[0].id));
+        }
+      })
+      .catch((err) => {
+        console.warn('Could not load airports:', err.message);
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [token]);
+
   const loadMyBookings = async () => {
     if (!token) return;
     setMyBookingsLoading(true);
+    setMyBookingsError(null);
     try {
       const data = await apiFetch('/parking/bookings/mine', { token });
       setMyBookings(data.bookings || []);
     } catch (err) {
-      console.warn('Could not load parking bookings:', err.message);
+      console.error('Could not load parking bookings:', err);
+      setMyBookingsError('Something went wrong loading parking. Try again.');
     } finally {
       setMyBookingsLoading(false);
     }
@@ -73,14 +107,46 @@ export default function PassengerParking() {
     loadMyBookings();
   }, [token]);
 
+  const loadLots = async () => {
+    if (!token || !selectedAirportId || !fromDateTime || !untilDateTime) return;
+    setLotsLoading(true);
+    setLotsError(null);
+    try {
+      const params = new URLSearchParams({
+        airport_id: selectedAirportId,
+        from: fromDateTime,
+        until: untilDateTime,
+      });
+      const data = await apiFetch(`/parking/lots?${params.toString()}`, { token });
+      const fetchedLots = data.lots || [];
+      setLots(fetchedLots);
+
+      const stillValid = fetchedLots.find(
+        (l) => String(l.id) === String(selectedLotId) && Number(l.free_slots) > 0
+      );
+      if (!stillValid) {
+        const firstAvailable = fetchedLots.find((l) => Number(l.free_slots) > 0);
+        setSelectedLotId(firstAvailable ? String(firstAvailable.id) : '');
+      }
+    } catch (err) {
+      console.error('Failed to search parking lots:', err);
+      setLotsError('Something went wrong loading parking. Try again.');
+      setLots([]);
+    } finally {
+      setLotsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadLots();
+  }, [selectedAirportId, fromDateTime, untilDateTime, token]);
+
   // Socket updates
   useEffect(() => {
     if (!socket) return;
     const handleParkingUpdate = () => {
       loadMyBookings();
-      if (selectedAirportId && availableLots) {
-        handleSearchLots();
-      }
+      loadLots();
     };
     socket.on('parking:updated', handleParkingUpdate);
     socket.on('parking:booking_created', handleParkingUpdate);
@@ -90,47 +156,18 @@ export default function PassengerParking() {
       socket.off('parking:booking_created', handleParkingUpdate);
       socket.off('parking:cancelled', handleParkingUpdate);
     };
-  }, [socket, selectedAirportId, availableLots]);
+  }, [socket, selectedAirportId, fromDateTime, untilDateTime]);
 
-  // Search available lots
-  async function handleSearchLots(e) {
-    if (e) e.preventDefault();
-    if (!selectedAirportId) {
-      setSearchError('Please select an airport');
-      return;
-    }
-    if (!fromDateTime || !untilDateTime) {
-      setSearchError('Please select both entry and exit dates & times');
-      return;
-    }
+  const selectedLot = useMemo(
+    () => lots.find((l) => String(l.id) === String(selectedLotId)) || null,
+    [lots, selectedLotId]
+  );
 
-    setSearchLoading(true);
-    setSearchError(null);
-    try {
-      const params = new URLSearchParams({
-        airport_id: selectedAirportId,
-        from: fromDateTime,
-        until: untilDateTime,
-      });
-      const data = await apiFetch(`/parking/lots?${params.toString()}`, { token });
-      setAvailableLots(data.lots || []);
-    } catch (err) {
-      setSearchError(err.message || 'Failed to search parking lots');
-      setAvailableLots(null);
-    } finally {
-      setSearchLoading(false);
-    }
-  }
+  const priceEstimate = useMemo(() => {
+    if (!selectedLot) return null;
+    return calculateParkingPrice(fromDateTime, untilDateTime, selectedLot.hourly_rate);
+  }, [selectedLot, fromDateTime, untilDateTime]);
 
-  // Open booking modal
-  function handleOpenBookingModal(lot) {
-    setBookingModalLot(lot);
-    setBookingError(null);
-    setVehicleNumber('');
-    setVehicleError(null);
-  }
-
-  // Handle vehicle number change with inline validation
   function handleVehicleChange(val) {
     setVehicleNumber(val);
     if (!val.trim()) {
@@ -138,16 +175,15 @@ export default function PassengerParking() {
       return;
     }
     const valRes = validateVehiclePlate(val);
-    if (!valRes.valid) {
-      setVehicleError(valRes.error);
-    } else {
-      setVehicleError(null);
-    }
+    setVehicleError(valRes.valid ? null : valRes.error);
   }
 
-  // Submit booking
   async function handleConfirmBooking(e) {
     e.preventDefault();
+    if (!selectedLot) {
+      setBookingError('Please select an available parking zone.');
+      return;
+    }
     const valRes = validateVehiclePlate(vehicleNumber);
     if (!valRes.valid) {
       setVehicleError(valRes.error);
@@ -161,25 +197,25 @@ export default function PassengerParking() {
         method: 'POST',
         token,
         body: {
-          lot_id: bookingModalLot.id,
+          lot_id: selectedLot.id,
           vehicle_number: valRes.plate,
           from: fromDateTime,
           until: untilDateTime,
         },
       });
-
       setConfirmationData(data.booking);
-      setBookingModalLot(null);
+      setVehicleNumber('');
+      setVehicleError(null);
       loadMyBookings();
-      handleSearchLots();
+      loadLots();
     } catch (err) {
-      setBookingError(err.message || 'Failed to complete parking reservation');
+      console.error('Parking booking failed:', err);
+      setBookingError(err?.message || 'Something went wrong loading parking. Try again.');
     } finally {
       setBookingSubmitting(false);
     }
   }
 
-  // Cancel reservation
   async function handleConfirmCancel() {
     if (!cancelTargetBooking) return;
     setCancelSubmitting(true);
@@ -197,508 +233,312 @@ export default function PassengerParking() {
       setTimeout(() => setActionMessage(null), 6000);
       setCancelTargetBooking(null);
       loadMyBookings();
+      loadLots();
     } catch (err) {
-      setCancelError(err.message || 'Could not cancel reservation');
+      console.error('Could not cancel parking reservation:', err);
+      setCancelError(err?.message || 'Could not cancel reservation');
     } finally {
       setCancelSubmitting(false);
     }
   }
 
+  const reserveAmount =
+    selectedLot?.estimated_cost !== undefined
+      ? selectedLot.estimated_cost
+      : priceEstimate?.amountRupees ?? 0;
+
+  let disabledReason = null;
+  if (!selectedLot) {
+    disabledReason = 'Select a parking zone to continue';
+  } else if (priceEstimate && !priceEstimate.valid) {
+    disabledReason = priceEstimate.error;
+  } else if (!vehicleNumber.trim()) {
+    disabledReason = 'Enter a vehicle number to continue';
+  } else if (vehicleError) {
+    disabledReason = vehicleError;
+  }
+
+  const isReserveDisabled = bookingSubmitting || Boolean(disabledReason);
+  const availableZonesCount = lots.filter((l) => Number(l.free_slots) > 0).length;
+
   return (
-    <div style={styles.page}>
+    <div className="min-h-screen bg-surface text-on-surface flex flex-col">
       <SiteHeader />
 
-      <main style={{ maxWidth: '1120px', margin: '0 auto', padding: '32px 20px 80px' }}>
-        {/* Banner */}
-        <div style={{ marginBottom: '28px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-            <span className="material-symbols-outlined" style={{ fontSize: '28px', color: 'var(--color-primary)' }}>
-              local_parking
+      <PageContainer>
+        {/* Header & Breadcrumbs */}
+        <header className="mb-6 flex flex-col gap-1">
+          <nav className="flex items-center gap-1 text-on-surface-variant text-[11px] font-semibold">
+            <span>Meridian Ops</span>
+            <span className="material-symbols-outlined text-[14px] text-outline-variant">
+              chevron_right
             </span>
-            <h1 style={{ ...styles.title, margin: 0 }}>Airport Parking Reservation</h1>
-          </div>
-          <p style={{ ...styles.subtitle, margin: 0 }}>
-            Reserve guaranteed, safe airport parking spaces in advance across all major Meridian terminals.
+            <span>Passenger Portal</span>
+            <span className="material-symbols-outlined text-[14px] text-outline-variant">
+              chevron_right
+            </span>
+            <span className="text-primary font-semibold">Airport Parking</span>
+          </nav>
+          <h1 className="font-display text-[24px] sm:text-[32px] leading-[32px] sm:leading-[40px] font-bold text-on-surface tracking-[-0.02em] m-0 pt-1">
+            Airport Parking
+          </h1>
+          <p className="text-sm sm:text-base text-on-surface-variant m-0">
+            Reserve terminal parking in advance across all major Meridian hubs.
           </p>
-        </div>
+        </header>
 
-        {/* Global Notifications */}
+        {/* Action Success Notification */}
         {actionMessage && (
-          <div style={{ ...styles.card, padding: '12px 18px', backgroundColor: 'rgba(16, 185, 129, 0.1)', borderColor: 'rgba(16, 185, 129, 0.3)', color: '#047857', marginBottom: '24px', display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <span className="material-symbols-outlined">check_circle</span>
-            <span style={{ fontSize: '13.5px', fontWeight: 600 }}>{actionMessage}</span>
+          <div className="mb-6 p-4 rounded-2xl bg-success-bg text-success-text flex items-center gap-2.5 text-sm font-semibold shadow-sm">
+            <span className="material-symbols-outlined text-[20px]">check_circle</span>
+            <span>{actionMessage}</span>
           </div>
         )}
 
-        {actionError && (
-          <div style={{ ...styles.card, padding: '12px 18px', backgroundColor: 'rgba(239, 68, 68, 0.1)', borderColor: 'rgba(239, 68, 68, 0.3)', color: '#b91c1c', marginBottom: '24px', display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <span className="material-symbols-outlined">error</span>
-            <span style={{ fontSize: '13.5px', fontWeight: 600 }}>{actionError}</span>
-          </div>
-        )}
-
-        {/* Search Card */}
-        <div style={{ ...styles.card, padding: '24px', marginBottom: '32px' }}>
-          <div style={{ fontSize: '14px', fontWeight: 800, color: colors.ink, marginBottom: '16px' }}>
-            Find Available Parking Lots
-          </div>
-
-          <form onSubmit={handleSearchLots}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px', marginBottom: '18px' }}>
-              <div>
-                <AirportSelect
-                  label="Select Airport *"
-                  value={selectedAirportId}
-                  onChange={(val) => {
-                    setSelectedAirportId(val);
-                    setSearchError(null);
-                  }}
-                  valueKey="id"
-                  required
-                />
-              </div>
-
-              <div>
-                <DateTimePicker
-                  label="Entry Date &amp; Time *"
-                  value={fromDateTime}
-                  onChange={(val) => {
-                    setFromDateTime(val);
-                    setSearchError(null);
-                  }}
-                  required
-                />
-              </div>
-
-              <div>
-                <DateTimePicker
-                  label="Exit Date &amp; Time *"
-                  value={untilDateTime}
-                  onChange={(val) => {
-                    setUntilDateTime(val);
-                    setSearchError(null);
-                  }}
-                  required
-                />
-              </div>
-            </div>
-
-            {searchError && (
-              <div style={{ fontSize: '12.5px', color: '#b91c1c', fontWeight: 600, marginBottom: '14px' }}>
-                {searchError}
+        {/* Two-Column Layout Grid (8 cols / 4 cols) */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          {/* Left Column: Reserve a spot + Price estimate (8 of 12) */}
+          <section className="lg:col-span-8 flex flex-col gap-6 min-w-0">
+            {lotsError && (
+              <div
+                role="alert"
+                className="bg-error-container rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4 shadow-sm"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-8 h-8 rounded-full bg-error flex items-center justify-center shrink-0 text-on-error">
+                    <span className="material-symbols-outlined text-[18px]">warning</span>
+                  </div>
+                  <span className="text-sm font-semibold text-on-error-container">{lotsError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={loadLots}
+                  className="px-4 py-1.5 rounded-full bg-error text-on-error text-xs font-semibold border-0 cursor-pointer"
+                >
+                  Retry
+                </button>
               </div>
             )}
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <button
-                type="submit"
-                className="btn-primary-aero"
-                disabled={searchLoading || !selectedAirportId}
-                style={{ padding: '10px 24px', display: 'flex', alignItems: 'center', gap: '8px' }}
-              >
-                <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>search</span>
-                <span>{searchLoading ? 'Checking Availability…' : 'Check Lots &amp; Rates'}</span>
-              </button>
-            </div>
-          </form>
-
-          {/* Results section */}
-          {availableLots && (
-            <div style={{ marginTop: '28px', borderTop: '1px solid rgba(226, 232, 240, 0.8)', paddingTop: '20px' }}>
-              <div style={{ fontSize: '13.5px', fontWeight: 800, color: colors.ink, marginBottom: '16px' }}>
-                Available Parking Lots ({availableLots.length})
-              </div>
-
-              {availableLots.length === 0 ? (
-                <div style={{ padding: '24px', textAlign: 'center', color: colors.muted, fontSize: '13px' }}>
-                  No parking lots found for this airport.
-                </div>
-              ) : (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '16px' }}>
-                  {availableLots.map((lot) => {
-                    const isFull = lot.free_slots === 0;
-                    return (
-                      <div
-                        key={lot.id}
-                        style={{
-                          background: 'var(--color-surface-low)',
-                          borderRadius: '14px',
-                          border: '1px solid rgba(226, 232, 240, 0.9)',
-                          padding: '18px',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          justifyContent: 'space-between',
-                        }}
-                      >
-                        <div>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
-                            <div style={{ fontSize: '15px', fontWeight: 800, color: colors.ink }}>
-                              {lot.name}
-                            </div>
-                            <span
-                              style={{
-                                padding: '3px 10px',
-                                borderRadius: '999px',
-                                fontSize: '11px',
-                                fontWeight: 800,
-                                backgroundColor: isFull ? 'rgba(239, 68, 68, 0.12)' : 'rgba(16, 185, 129, 0.12)',
-                                color: isFull ? '#ef4444' : '#10b981',
-                                border: isFull ? '1px solid rgba(239, 68, 68, 0.3)' : '1px solid rgba(16, 185, 129, 0.3)',
-                              }}
-                            >
-                              {isFull ? 'FULL' : `${lot.free_slots} / ${lot.total_slots} Slots Free`}
-                            </span>
-                          </div>
-
-                          <div style={{ fontSize: '12.5px', color: colors.slate, marginBottom: '12px' }}>
-                            {lot.airport_code} • {lot.airport_name}
-                          </div>
-
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '14px', padding: '10px 12px', background: '#fff', borderRadius: '10px', border: '1px solid rgba(226, 232, 240, 0.8)' }}>
-                            <div>
-                              <div style={{ fontSize: '11px', color: colors.muted, fontWeight: 700, textTransform: 'uppercase' }}>Hourly Rate</div>
-                              <div style={{ fontSize: '14px', fontWeight: 800, color: colors.ink }}>
-                                {formatINR(lot.hourly_rate * 100)} / hr
-                              </div>
-                            </div>
-                            <div style={{ textAlign: 'right' }}>
-                              <div style={{ fontSize: '11px', color: colors.muted, fontWeight: 700, textTransform: 'uppercase' }}>
-                                Total ({lot.hours} hrs)
-                              </div>
-                              <div style={{ fontSize: '16px', fontWeight: 800, color: 'var(--color-primary)' }}>
-                                {formatINR(lot.estimated_cost * 100)}
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => handleOpenBookingModal(lot)}
-                          disabled={isFull}
-                          className="btn-primary-aero"
-                          style={{
-                            width: '100%',
-                            padding: '9px 16px',
-                            fontSize: '13px',
-                            justifyContent: 'center',
-                            opacity: isFull ? 0.6 : 1,
-                          }}
-                        >
-                          {isFull ? 'Lot Fully Booked' : 'Reserve Parking Space'}
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* ================= SECTION: MY PARKING RESERVATIONS ================= */}
-        <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-            <div style={{ fontSize: '18px', fontWeight: 800, color: colors.ink, display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span className="material-symbols-outlined" style={{ fontSize: '22px', color: colors.primary }}>
-                bookmark
-              </span>
-              <span>My Parking Reservations ({myBookings.length})</span>
-            </div>
-            <button
-              onClick={loadMyBookings}
-              disabled={myBookingsLoading}
-              className="btn-glass"
-              style={{ padding: '6px 12px', fontSize: '12px' }}
+            <form
+              onSubmit={handleConfirmBooking}
+              className="bg-surface-lowest rounded-2xl p-6 shadow-card flex flex-col gap-6"
             >
-              {myBookingsLoading ? 'Refreshing…' : 'Refresh'}
-            </button>
-          </div>
-
-          {myBookingsLoading ? (
-            <div style={{ ...styles.card, padding: '36px', textAlign: 'center', color: colors.muted }}>
-              Loading parking reservations…
-            </div>
-          ) : myBookings.length === 0 ? (
-            <div style={{ ...styles.card, padding: '36px', textAlign: 'center', color: colors.muted }}>
-              <span className="material-symbols-outlined" style={{ fontSize: '40px', color: colors.muted, marginBottom: '8px' }}>
-                directions_car
-              </span>
-              <p style={{ margin: 0, fontWeight: 600 }}>No parking reservations yet.</p>
-              <p style={{ fontSize: '12px', color: colors.muted, margin: '4px 0 0' }}>
-                Find an available lot above and reserve your spot before your flight.
-              </p>
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              {myBookings.map((b) => {
-                const isUpcoming = b.status === 'reserved';
-                const canCancel = isUpcoming && new Date(b.reserved_from) > new Date();
-
-                return (
-                  <div
-                    key={b.id}
-                    style={{
-                      ...styles.card,
-                      padding: '20px',
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      flexWrap: 'wrap',
-                      gap: '16px',
-                    }}
-                  >
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                        <span style={{ fontFamily: 'monospace', fontWeight: 800, fontSize: '15px', color: 'var(--color-primary)' }}>
-                          {b.booking_ref}
-                        </span>
-                        <span style={{ padding: '3px 10px', borderRadius: '999px', fontSize: '11px', fontWeight: 800, textTransform: 'uppercase', ...getParkingStatusBadgeStyle(b.status) }}>
-                          {b.status}
-                        </span>
-                        <span style={{ padding: '2px 8px', background: 'rgba(2, 132, 199, 0.08)', borderRadius: '6px', fontSize: '12px', fontWeight: 700, color: '#0284c7' }}>
-                          Slot {b.slot_number}
-                        </span>
-                      </div>
-
-                      <div style={{ fontSize: '13.5px', fontWeight: 700, color: colors.ink }}>
-                        {b.lot_name} • {b.airport_code} ({b.airport_name})
-                      </div>
-
-                      <div style={{ fontSize: '12.5px', color: colors.slate }}>
-                        Vehicle: <strong style={{ fontFamily: 'monospace' }}>{b.vehicle_number}</strong> • Reserved: {formatDate(b.reserved_from)} {formatTime(b.reserved_from)} → {formatDate(b.reserved_until)} {formatTime(b.reserved_until)}
-                      </div>
-
-                      {b.entry_time && (
-                        <div style={{ fontSize: '11.5px', color: '#047857', fontWeight: 600 }}>
-                          Actual Entry: {formatDate(b.entry_time)} {formatTime(b.entry_time)}
-                          {b.exit_time && ` • Exit: ${formatDate(b.exit_time)} ${formatTime(b.exit_time)}`}
-                        </div>
-                      )}
-                    </div>
-
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '10px' }}>
-                      <div style={{ fontSize: '16px', fontWeight: 800, color: colors.ink }}>
-                        {formatINR(parseFloat(b.amount_paid) * 100)}
-                      </div>
-
-                      {canCancel && (
-                        <button
-                          type="button"
-                          onClick={() => setCancelTargetBooking(b)}
-                          className="btn-destructive-aero"
-                          style={{ padding: '6px 14px', fontSize: '12px' }}
-                        >
-                          Cancel Reservation
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {/* ================= BOOKING & PAYMENT MODAL ================= */}
-        {bookingModalLot && (
-          <div className="modal-backdrop">
-            <div className="modal-content" style={{ maxWidth: '480px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <span className="material-symbols-outlined" style={{ fontSize: '22px', color: colors.primary }}>
+              {/* Card Header */}
+              <div className="flex flex-col gap-0.5">
+                <div className="flex items-center gap-2">
+                  <span className="material-symbols-outlined text-primary text-[24px]">
                     local_parking
                   </span>
-                  <h2 style={{ fontSize: '17px', fontWeight: 800, margin: 0, color: colors.ink }}>
-                    Confirm Parking Reservation
+                  <h2 className="font-display text-2xl font-bold text-on-surface m-0">
+                    Reserve a spot
                   </h2>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setBookingModalLot(null)}
-                  className="btn-glass"
-                  style={{ padding: '4px 8px' }}
-                >
-                  <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>close</span>
-                </button>
+                <p className="text-sm text-on-surface-variant m-0">
+                  Select airport, zone, parking schedule and vehicle details
+                </p>
               </div>
 
-              {/* Summary */}
-              <div style={{ padding: '14px', background: 'var(--color-surface-low)', borderRadius: '10px', marginBottom: '16px', fontSize: '12.5px' }}>
-                <div>Lot: <strong>{bookingModalLot.name}</strong> ({bookingModalLot.airport_code})</div>
-                <div>Window: <strong>{formatDate(fromDateTime)} {formatTime(fromDateTime)}</strong> → <strong>{formatDate(untilDateTime)} {formatTime(untilDateTime)}</strong></div>
-                <div>Duration: <strong>{bookingModalLot.hours} hours</strong> (rounded up)</div>
-                <div style={{ marginTop: '6px', fontSize: '14px', fontWeight: 800, color: 'var(--color-primary)' }}>
-                  Total to Pay: {formatINR(bookingModalLot.estimated_cost * 100)}
+              {/* Airport Selector (shared AirportSelect) */}
+              <div>
+                <AirportSelect
+                  label="Select Airport"
+                  value={selectedAirportId}
+                  onChange={(val) => setSelectedAirportId(val || '')}
+                  valueKey="id"
+                  airports={airports}
+                  clearable={false}
+                  required
+                />
+              </div>
+
+              {/* Parking Zones Grid */}
+              <div className="flex flex-col gap-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[13px] text-on-surface font-bold uppercase tracking-wider">
+                    Select Parking Zone
+                  </span>
+                  <span className="text-[11px] font-semibold text-on-surface-variant">
+                    {availableZonesCount} {availableZonesCount === 1 ? 'zone' : 'zones'} available
+                  </span>
+                </div>
+
+                <ParkingZoneGrid
+                  lots={lots}
+                  selectedLotId={selectedLotId}
+                  onSelectLot={(lot) => setSelectedLotId(String(lot.id))}
+                  loading={lotsLoading}
+                />
+              </div>
+
+              {/* Schedule Selection Section */}
+              <div className="flex flex-col gap-2.5 pt-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-[13px] text-on-surface font-bold uppercase tracking-wider">
+                    Schedule
+                  </span>
+                  {priceEstimate?.valid && (
+                    <span className="text-[11px] text-primary font-bold">
+                      Duration: {priceEstimate.hours} hours calculated
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <DateTimePicker
+                    label="Entry Date & Time"
+                    value={fromDateTime}
+                    onChange={(val) => setFromDateTime(val)}
+                    required
+                  />
+                  <DateTimePicker
+                    label="Exit Date & Time"
+                    value={untilDateTime}
+                    onChange={(val) => setUntilDateTime(val)}
+                    required
+                  />
                 </div>
               </div>
 
-              <form onSubmit={handleConfirmBooking}>
-                <div style={{ marginBottom: '14px' }}>
-                  <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 700, color: colors.ink, marginBottom: '6px' }}>
-                    Vehicle Registration Number *
-                  </label>
+              {/* Vehicle Details */}
+              <div className="flex flex-col gap-1.5 pt-1">
+                <label
+                  className="text-[13px] text-on-surface font-bold uppercase tracking-wider"
+                  htmlFor="vehicle-reg"
+                >
+                  Vehicle Registration Number
+                </label>
+                <div className="relative flex items-center">
+                  <span className="material-symbols-outlined absolute left-3 text-on-surface-variant text-[20px] pointer-events-none">
+                    directions_car
+                  </span>
                   <input
+                    id="vehicle-reg"
                     type="text"
                     value={vehicleNumber}
                     onChange={(e) => handleVehicleChange(e.target.value)}
-                    placeholder="e.g. MH12AB1234 or DL1CAB1234"
-                    style={{ ...styles.input, width: '100%', textTransform: 'uppercase', fontFamily: 'monospace' }}
-                    autoFocus
+                    placeholder="e.g. MH12AB1234"
+                    className="w-full h-11 rounded-xl bg-surface-low pl-10 pr-4 font-mono uppercase text-on-surface text-base tracking-wider font-semibold border-0 focus:outline-none focus:bg-surface-lowest focus:ring-2 focus:ring-primary-fixed transition-all"
                     required
                   />
-                  {vehicleError && (
-                    <div style={{ fontSize: '11.5px', color: '#b91c1c', marginTop: '4px', fontWeight: 600 }}>
-                      {vehicleError}
-                    </div>
-                  )}
-                  {!vehicleError && vehicleNumber.trim() && (
-                    <div style={{ fontSize: '11.5px', color: '#047857', marginTop: '4px', fontWeight: 600 }}>
-                      ✓ Valid Indian vehicle registration number
-                    </div>
-                  )}
                 </div>
-
-                <div style={{ marginBottom: '18px' }}>
-                  <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 700, color: colors.ink, marginBottom: '6px' }}>
-                    Payment Method
-                  </label>
-                  <select
-                    value={paymentMethod}
-                    onChange={(e) => setPaymentMethod(e.target.value)}
-                    style={{ ...styles.input, width: '100%' }}
-                  >
-                    <option value="mock_card">Credit / Debit Card (Mock Guarantee)</option>
-                    <option value="upi">UPI / Net Banking</option>
-                  </select>
-                </div>
-
-                {bookingError && (
-                  <div style={{ padding: '10px 14px', backgroundColor: 'rgba(239, 68, 68, 0.1)', color: '#b91c1c', borderRadius: '8px', fontSize: '12px', fontWeight: 600, marginBottom: '16px' }}>
-                    {bookingError}
-                  </div>
+                {vehicleError && (
+                  <div className="text-xs text-error font-semibold">{vehicleError}</div>
                 )}
-
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-                  <button
-                    type="button"
-                    onClick={() => setBookingModalLot(null)}
-                    className="btn-glass"
-                    disabled={bookingSubmitting}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="btn-primary-aero"
-                    disabled={bookingSubmitting || !vehicleNumber.trim() || Boolean(vehicleError)}
-                  >
-                    {bookingSubmitting ? 'Processing…' : `Pay ${formatINR(bookingModalLot.estimated_cost * 100)} & Reserve`}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
-
-        {/* ================= SUCCESS CONFIRMATION MODAL ================= */}
-        {confirmationData && (
-          <div className="modal-backdrop">
-            <div className="modal-content" style={{ maxWidth: '480px', textAlign: 'center' }}>
-              <div style={{ width: '56px', height: '56px', borderRadius: '999px', background: 'rgba(16, 185, 129, 0.12)', color: '#10b981', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 16px' }}>
-                <span className="material-symbols-outlined" style={{ fontSize: '32px' }}>check_circle</span>
               </div>
 
-              <h2 style={{ fontSize: '19px', fontWeight: 800, margin: '0 0 6px', color: colors.ink }}>
-                Parking Space Reserved!
-              </h2>
-              <p style={{ fontSize: '13px', color: colors.slate, margin: '0 0 20px' }}>
-                Your parking slot has been guaranteed. Present your booking reference upon arrival.
-              </p>
-
-              <div style={{ padding: '16px', background: 'var(--color-surface-low)', borderRadius: '12px', textAlign: 'left', marginBottom: '20px', fontSize: '13px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                  <span style={{ color: colors.muted }}>Booking Ref:</span>
-                  <strong style={{ fontFamily: 'monospace', color: 'var(--color-primary)' }}>{confirmationData.booking_ref}</strong>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                  <span style={{ color: colors.muted }}>Assigned Slot:</span>
-                  <strong style={{ color: '#0284c7' }}>Slot {confirmationData.slot_number}</strong>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                  <span style={{ color: colors.muted }}>Vehicle:</span>
-                  <strong style={{ fontFamily: 'monospace' }}>{confirmationData.vehicle_number}</strong>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                  <span style={{ color: colors.muted }}>Location:</span>
-                  <strong>{confirmationData.lot_name} ({confirmationData.airport_code})</strong>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: colors.muted }}>Window:</span>
-                  <span>{formatDate(confirmationData.reserved_from)} {formatTime(confirmationData.reserved_from)}</span>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setConfirmationData(null)}
-                className="btn-primary-aero"
-                style={{ width: '100%', justifyContent: 'center' }}
-              >
-                Done
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* ================= CANCEL CONFIRMATION DIALOG ================= */}
-        {cancelTargetBooking && (
-          <div className="modal-backdrop">
-            <div className="modal-content" style={{ maxWidth: '440px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
-                <span className="material-symbols-outlined" style={{ fontSize: '24px', color: '#ef4444' }}>
-                  cancel
+              {/* Payment Method Option Cards */}
+              <div className="flex flex-col gap-2">
+                <span className="text-[13px] text-on-surface font-bold uppercase tracking-wider">
+                  Payment Method
                 </span>
-                <h2 style={{ fontSize: '17px', fontWeight: 800, margin: 0, color: colors.ink }}>
-                  Cancel Parking Reservation?
-                </h2>
+                <div
+                  role="radiogroup"
+                  aria-label="Payment Method"
+                  className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+                >
+                  {PAYMENT_OPTIONS.map((opt) => {
+                    const isSelected = paymentMethod === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={isSelected}
+                        onClick={() => setPaymentMethod(opt.value)}
+                        className={`text-left p-3.5 rounded-xl border-0 cursor-pointer transition-all flex items-center gap-3 ${
+                          isSelected
+                            ? 'bg-surface-lowest ring-2 ring-primary shadow-sm'
+                            : 'bg-surface-low hover:bg-surface-container'
+                        }`}
+                      >
+                        <div
+                          className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                            isSelected
+                              ? 'bg-primary-fixed text-primary'
+                              : 'bg-surface-container text-on-surface-variant'
+                          }`}
+                        >
+                          <span className="material-symbols-outlined text-[18px]">{opt.icon}</span>
+                        </div>
+                        <span className="text-xs font-semibold text-on-surface leading-snug">
+                          {opt.label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
-              <p style={{ fontSize: '13px', color: colors.slate, lineHeight: 1.5, margin: '0 0 16px' }}>
-                Are you sure you want to cancel reservation <strong>{cancelTargetBooking.booking_ref}</strong> for vehicle{' '}
-                <strong>{cancelTargetBooking.vehicle_number}</strong>?
-                <br />
-                A full refund of <strong>{formatINR(parseFloat(cancelTargetBooking.amount_paid) * 100)}</strong> will be credited to your account.
-              </p>
-
-              {cancelError && (
-                <div style={{ padding: '10px 14px', backgroundColor: 'rgba(239, 68, 68, 0.1)', color: '#b91c1c', borderRadius: '8px', fontSize: '12px', fontWeight: 600, marginBottom: '16px' }}>
-                  {cancelError}
+              {bookingError && (
+                <div className="p-3 rounded-xl bg-error-container text-on-error-container text-xs font-semibold">
+                  {bookingError}
                 </div>
               )}
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              {/* Primary CTA Button + Helper */}
+              <div className="flex flex-col gap-1.5">
                 <button
-                  type="button"
-                  onClick={() => setCancelTargetBooking(null)}
-                  className="btn-glass"
-                  disabled={cancelSubmitting}
+                  type="submit"
+                  disabled={isReserveDisabled}
+                  className={`w-full h-11 rounded-xl text-[13px] font-bold flex items-center justify-center gap-2 border-0 transition-all ${
+                    isReserveDisabled
+                      ? 'bg-surface-container text-on-surface-variant cursor-not-allowed'
+                      : 'bg-gradient-to-r from-primary to-primary-container text-on-primary cursor-pointer shadow-card hover:shadow-elevated'
+                  }`}
                 >
-                  Keep Reservation
+                  <span>
+                    {bookingSubmitting
+                      ? 'Processing…'
+                      : selectedLot
+                        ? `Reserve Spot (${formatINR(reserveAmount * 100)})`
+                        : 'Reserve Spot'}
+                  </span>
+                  <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={handleConfirmCancel}
-                  className="btn-destructive-aero"
-                  disabled={cancelSubmitting}
-                >
-                  {cancelSubmitting ? 'Cancelling…' : 'Yes, Cancel & Refund'}
-                </button>
+                {disabledReason && !bookingSubmitting && (
+                  <p className="text-xs text-on-surface-variant text-center m-0">
+                    {disabledReason}
+                  </p>
+                )}
               </div>
-            </div>
-          </div>
-        )}
-      </main>
+            </form>
+
+            <ParkingPriceEstimate
+              selectedLot={selectedLot}
+              priceEstimate={priceEstimate}
+              fromDateTime={fromDateTime}
+              untilDateTime={untilDateTime}
+            />
+          </section>
+
+          {/* Right Column: Your reservations (4 of 12) */}
+          <aside className="lg:col-span-4 flex flex-col gap-6 min-w-0">
+            <ParkingReservationsList
+              bookings={myBookings}
+              loading={myBookingsLoading}
+              error={myBookingsError}
+              onRetry={loadMyBookings}
+              onCancelClick={(b) => {
+                setCancelError(null);
+                setCancelTargetBooking(b);
+              }}
+            />
+          </aside>
+        </div>
+
+        <BookingSuccessModal
+          confirmationData={confirmationData}
+          onClose={() => setConfirmationData(null)}
+        />
+
+        <CancelReservationModal
+          cancelTargetBooking={cancelTargetBooking}
+          cancelSubmitting={cancelSubmitting}
+          cancelError={cancelError}
+          onClose={() => setCancelTargetBooking(null)}
+          onConfirm={handleConfirmCancel}
+        />
+      </PageContainer>
     </div>
   );
 }
