@@ -22,6 +22,7 @@ export default {
         },
         'on-primary': {
           DEFAULT: 'var(--color-on-primary)',
+          container: '#f8f7ff',
           fixed: 'var(--color-on-primary-fixed)',
         },
         secondary: {
@@ -49,6 +50,7 @@ export default {
           highest: 'var(--color-surface-highest)',
           dim: 'var(--color-surface-dim)',
           bright: 'var(--color-surface-bright)',
+          variant: '#d7e3ff',
         },
         'on-surface': {
           DEFAULT: 'var(--color-on-surface)',
