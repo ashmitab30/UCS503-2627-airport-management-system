@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import crypto from 'crypto';
 import { pool } from '../db/pool.js';
-import { hashPassword, comparePassword } from '../utils/password.js';
+import { hashPassword, comparePassword, isAccountInvited } from '../utils/password.js';
 import { signToken } from '../utils/jwt.js';
 import { sendPasswordChangeCodeEmail } from '../utils/mail.js';
 import { authenticate, requireAuth } from '../middleware/auth.js';
@@ -100,6 +100,9 @@ authRouter.post('/login', validate({ body: loginSchema }), async (req, res) => {
     if (!user) {
       return res.status(401).json({ error: 'Invalid email or password' });
     }
+    if (isAccountInvited(user.password_hash)) {
+      return res.status(403).json({ error: 'Account not activated. Check your invitation email.' });
+    }
     const valid = await comparePassword(password, user.password_hash);
     if (!valid) {
       return res.status(401).json({ error: 'Invalid email or password' });
@@ -113,6 +116,82 @@ authRouter.post('/login', validate({ body: loginSchema }), async (req, res) => {
   } catch (err) {
     console.error('login error:', err.message);
     res.status(500).json({ error: 'Login failed' });
+  }
+});
+
+const INVALID_INVITE_MESSAGE = 'This invitation link is invalid or has expired';
+
+const acceptInviteSchema = z.object({
+  token: z.string().optional(),
+  password: z
+    .string({ required_error: 'password is required' })
+    .min(8, 'password must be at least 8 characters')
+    .max(128, 'password must be at most 128 characters'),
+});
+
+// POST /auth/accept-invite — public (rate-limited like login).
+// Validates a single-use staff invitation token, activates the account while
+// its password is still the unmatchable sentinel, marks the token used, and
+// sets the bcrypt password hash in a single transaction.
+authRouter.post('/accept-invite', validate({ body: acceptInviteSchema }), async (req, res) => {
+  const rawToken = typeof req.body.token === 'string' ? req.body.token.trim() : '';
+  const { password } = req.body;
+
+  if (!rawToken) {
+    return res.status(400).json({ error: INVALID_INVITE_MESSAGE });
+  }
+
+  const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    const invRes = await client.query(
+      `SELECT i.id AS invitation_id, i.user_id, i.expires_at, i.used_at, u.password_hash
+       FROM staff_invitation i
+       JOIN "user" u ON u.id = i.user_id
+       WHERE i.token_hash = $1
+       FOR UPDATE OF i, u`,
+      [tokenHash]
+    );
+
+    if (invRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: INVALID_INVITE_MESSAGE });
+    }
+
+    const inv = invRes.rows[0];
+    const isExpired = new Date() > new Date(inv.expires_at);
+    if (inv.used_at !== null || isExpired || !isAccountInvited(inv.password_hash)) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: INVALID_INVITE_MESSAGE });
+    }
+
+    const newHash = await hashPassword(password);
+
+    await client.query(
+      `UPDATE staff_invitation
+       SET used_at = NOW()
+       WHERE user_id = $1 AND used_at IS NULL`,
+      [inv.user_id]
+    );
+
+    await client.query(
+      `UPDATE "user"
+       SET password_hash = $1
+       WHERE id = $2`,
+      [newHash, inv.user_id]
+    );
+
+    await client.query('COMMIT');
+    res.json({ ok: true, message: 'Password set successfully. You can now sign in.' });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('accept invite error:', err.message);
+    res.status(500).json({ error: 'Could not activate account' });
+  } finally {
+    client.release();
   }
 });
 

@@ -26,7 +26,8 @@ Generated from the Express route modules in `code/backend/src/routes/` and Socke
 | Method | Path | Roles Allowed | Purpose |
 |---|---|---|---|
 | `POST` | `/auth/register` | Public | Register a new `passenger` account (rate-limited) |
-| `POST` | `/auth/login` | Public | Authenticate user and issue JWT (rate-limited) |
+| `POST` | `/auth/login` | Public | Authenticate user and issue JWT (rate-limited; refuses non-activated invited accounts with `403`) |
+| `POST` | `/auth/accept-invite` | Public | Validate single-use staff invitation token, set password (8–128 chars), and activate account (rate-limited) |
 | `GET` | `/auth/me` | Authenticated (`ALL_ROLES`) | Return current authenticated user profile |
 | `POST` | `/auth/change-password/request` | Authenticated (`ALL_ROLES`) | Issue 6-digit verification code for password change |
 | `POST` | `/auth/change-password` | Authenticated (`ALL_ROLES`) | Verify code + current password and update password (rate-limited) |
@@ -181,9 +182,10 @@ Generated from the Express route modules in `code/backend/src/routes/` and Socke
 ### Staff HR, Passengers & Emergencies
 | Method | Path | Roles Allowed | Purpose |
 |---|---|---|---|
-| `POST` | `/employees` | `admin` | Create employee + user account with temporary password |
-| `POST` | `/employees/:id/resend-credentials` | `admin` | Re-issue temporary credentials for an employee |
-| `GET` | `/employees` | `ADMIN_OPS_ROLES` | List employees (optional `department`, `status` filters) |
+| `POST` | `/employees` | `admin` | Create employee + invited user account, store SHA-256 hashed 48h token, send invitation email, and return `email_sent` (never returns password or token) |
+| `POST` | `/employees/:id/resend-invite` | `admin` | Invalidate previous invitation tokens for an invited employee and send a new 48h invitation email |
+| `POST` | `/employees/:id/resend-credentials` | `admin` | Legacy alias for `POST /employees/:id/resend-invite` |
+| `GET` | `/employees` | `ADMIN_OPS_ROLES` | List employees with `account_status` (`invited`/`active`) and optional `department`, `status` filters |
 | `GET` | `/employees/:id` | `ADMIN_OPS_ROLES` | Get employee details |
 | `PATCH` | `/employees/:id/status` | `admin` | Update employee status (`active` / `on_leave`) |
 | `POST` | `/shifts` | `ADMIN_OPS_ROLES` | Schedule shift with advisory-locked overlap prevention |

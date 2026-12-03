@@ -87,7 +87,22 @@ In `code/backend/.env`, set:
 - `DATABASE_URL` (e.g. `postgres://postgres:password@localhost:5432/airport_db`)
 - `TEST_DATABASE_URL` (separate test database, **must end with `_test`**, e.g. `postgres://postgres:password@localhost:5432/airport_test`)
 - `JWT_SECRET` and `QR_SIGNING_SECRET` (non-default secrets required in production)
-- `FRONTEND_URL=http://localhost:5173` and `PUBLIC_BASE_URL=http://localhost:5173`
+- `FRONTEND_URL=http://localhost:5173`, `PUBLIC_BASE_URL=http://localhost:5173`, and `APP_URL=http://localhost:5173`
+- Mail settings (`MAIL_PROVIDER=console` by default in local dev; see **Staff Invitation Email** below)
+
+#### Staff Invitation Email (`gmail_api` / `smtp` / `console`)
+
+Staff accounts created via `POST /employees` are invited via a 48-hour single-use link (`{APP_URL}/set-password?token=...`). Supported `MAIL_PROVIDER` values:
+- `console` *(default when unconfigured)*: prints the invitation link to the backend console only when `NODE_ENV !== 'production'` (never logs tokens in production).
+- `smtp`: uses `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, and `MAIL_FROM` (or `SMTP_FROM`) for local testing only.
+- `gmail_api`: sends via the Gmail REST API over HTTPS (port 443), so it works on hosts that block outbound SMTP ports.
+
+To configure `gmail_api`:
+1. In Google Cloud Console, create or select a project and enable the **Gmail API**.
+2. Configure the OAuth consent screen (External, add your sender Gmail address as a Test User while in Testing mode) and create an **OAuth 2.0 Client ID** (Web application, adding `https://developers.google.com/oauthplayground` as an authorized redirect URI).
+3. Open [Google OAuth 2.0 Playground](https://developers.google.com/oauthplayground), click the gear icon, enable **Use your own OAuth credentials**, and enter your Client ID and Client Secret.
+4. Select scope `https://www.googleapis.com/auth/gmail.send`, authorize with your sender Gmail account, and exchange the authorization code for a **Refresh Token**.
+5. Set `MAIL_PROVIDER=gmail_api`, `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`, `MAIL_FROM`, and `APP_URL` in your environment (never commit real credentials).
 
 ### 2. Create Databases
 
