@@ -5,6 +5,7 @@ import { useSocket } from '../context/SocketContext.jsx';
 import { apiFetch } from '../api/client.js';
 import { styles } from '../styles.js';
 import SiteHeader from './SiteHeader.jsx';
+import PageContainer from '../components/common/PageContainer.jsx';
 import { formatDate, formatTime, dayOffsetLabel } from '../utils/format.js';
 
 export default function FlightTracking() {
@@ -63,7 +64,7 @@ export default function FlightTracking() {
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', backgroundColor: 'var(--color-background)' }}>
       <SiteHeader />
 
-      <main style={{ maxWidth: 960, width: '100%', margin: '2rem auto 4rem', padding: '0 24px', flex: 1 }}>
+      <PageContainer>
         <div style={{ marginBottom: '20px' }}>
           <Link
             to="/my-flights"
@@ -223,7 +224,7 @@ export default function FlightTracking() {
             </p>
           </div>
         )}
-      </main>
+      </PageContainer>
     </div>
   );
 }

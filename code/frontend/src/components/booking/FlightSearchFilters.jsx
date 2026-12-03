@@ -39,12 +39,7 @@ export default function FlightSearchFilters({
     <div className="flight-search-bar" style={{ marginBottom: '24px' }}>
       <form
         onSubmit={handleFormSubmit}
-        style={{
-          display: 'grid',
-          gridTemplateColumns: '1fr 44px 1fr 1fr 1fr 180px',
-          gap: '12px',
-          alignItems: 'center',
-        }}
+        className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[1fr_44px_1fr_1fr_1fr_180px] gap-3 items-center"
       >
         {/* Origin Airport */}
         <div className="search-field-module">

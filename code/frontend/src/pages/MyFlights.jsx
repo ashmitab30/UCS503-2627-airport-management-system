@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { useSocket, LiveStatusPill } from '../context/SocketContext.jsx';
 import { apiFetch } from '../api/client.js';
 import SiteHeader from './SiteHeader.jsx';
+import PageContainer from '../components/common/PageContainer.jsx';
 import RebookConnectionModal from '../components/connections/RebookConnectionModal.jsx';
 import LinkConnectionModal from '../components/connections/LinkConnectionModal.jsx';
 import UnlinkConnectionModal from '../components/connections/UnlinkConnectionModal.jsx';
@@ -387,7 +388,7 @@ export default function MyFlights({
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', backgroundColor: 'var(--color-background)' }}>
       <SiteHeader />
 
-      <main style={{ maxWidth: 960, width: '100%', margin: '2rem auto 4rem', padding: '0 24px', flex: 1 }}>
+      <PageContainer>
         {/* Compact Page Title */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 pb-4 border-b border-slate-200/80">
           <div>
@@ -550,7 +551,7 @@ export default function MyFlights({
                 </p>
               </div>
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
                 {pastTrips.map((trip) => renderTripCard(trip, true))}
               </div>
             )}
@@ -617,7 +618,7 @@ export default function MyFlights({
           }}
           onSubmit={handleCreateAssistance}
         />
-      </main>
+      </PageContainer>
     </div>
   );
 }

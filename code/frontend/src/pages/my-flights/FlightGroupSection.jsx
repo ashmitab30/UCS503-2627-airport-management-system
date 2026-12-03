@@ -26,7 +26,7 @@ export default function FlightGroupSection({ title, count, defaultOpen = true, c
         </span>
       </button>
 
-      {isOpen && <div className="flex flex-col gap-5">{children}</div>}
+      {isOpen && <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">{children}</div>}
     </section>
   );
 }
