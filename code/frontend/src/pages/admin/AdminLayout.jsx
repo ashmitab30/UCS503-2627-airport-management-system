@@ -281,9 +281,6 @@ export default function AdminLayout() {
                 <span style={{ fontSize: '13px', fontWeight: 800, fontFamily: 'var(--font-display)', color: 'var(--color-on-surface)' }}>
                   {user.name}
                 </span>
-                <span style={{ fontSize: '10.5px', color: 'var(--color-slate)', fontWeight: 600 }}>
-                  Airport Operations Lead
-                </span>
               </div>
               <div className="header-avatar-circle" style={{ width: '36px', height: '36px' }}>
                 <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>person</span>

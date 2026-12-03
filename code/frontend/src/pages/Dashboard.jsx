@@ -27,21 +27,6 @@ export default function Dashboard() {
   const { socket } = useSocket() || {};
   const navigate = useNavigate();
 
-  // Live Zulu Dispatch Time
-  const [zuluTime, setZuluTime] = useState('');
-  useEffect(() => {
-    function updateClock() {
-      const now = new Date();
-      const h = String(now.getUTCHours()).padStart(2, '0');
-      const m = String(now.getUTCMinutes()).padStart(2, '0');
-      const s = String(now.getUTCSeconds()).padStart(2, '0');
-      setZuluTime(`${h}:${m}:${s} Z`);
-    }
-    updateClock();
-    const timer = setInterval(updateClock, 1000);
-    return () => clearInterval(timer);
-  }, []);
-
   // Quick search form state for passenger dashboard
   const [searchOrigin, setSearchOrigin] = useState('DEL');
   const [searchDest, setSearchDest] = useState('BOM');
@@ -113,57 +98,49 @@ export default function Dashboard() {
         <SiteHeader />
       ) : (
         <header className="site-header">
-          <div className="brand">
-            <div className="brand-icon-circle">
-              <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>
-                connecting_airports
-              </span>
-            </div>
-            <div className="brand-text-wrap">
-              <span className="brand-name">MERIDIAN OPS</span>
-              <span className="brand-sub">{user.role.replace('_', ' ')} Console</span>
-            </div>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-            <LiveStatusPill />
-            <div className="zulu-timer-chip">
-              <span className="pulse-radar-dot" />
-              <div style={{ display: 'flex', flexDirection: 'column' }}>
-                <span style={{ fontSize: '9px', fontWeight: 800, textTransform: 'uppercase', color: 'var(--color-outline)' }}>
-                  UTC Dispatch
-                </span>
-                <span style={{ fontSize: '13px', fontWeight: 800, fontFamily: 'var(--font-display)', color: 'var(--color-on-surface)' }} className="telemetry">
-                  {zuluTime}
+          <div className="site-header-inner">
+            <div className="brand">
+              <div className="brand-icon-circle">
+                <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>
+                  connecting_airports
                 </span>
               </div>
+              <div className="brand-text-wrap">
+                <span className="brand-name">MERIDIAN OPS</span>
+                <span className="brand-sub">{user.role.replace('_', ' ')} Console</span>
+              </div>
             </div>
-            <div className="header-user-pill">
-              <div className="header-avatar-circle">
+            <div className="site-header-actions">
+              <LiveStatusPill />
+              <div className="header-user-pill">
+                <div className="header-avatar-circle">
+                  <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>
+                    badge
+                  </span>
+                </div>
+                <span className="header-user-name">{user.name}</span>
+              </div>
+              <button
+                onClick={logout}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  fontSize: '13px',
+                  fontWeight: 700,
+                  color: 'var(--color-on-surface-variant)',
+                  whiteSpace: 'nowrap',
+                }}
+              >
                 <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>
-                  badge
+                  logout
                 </span>
-              </div>
-              <span style={{ fontWeight: 700, fontSize: '13px' }}>{user.name}</span>
+                <span>Sign Out</span>
+              </button>
             </div>
-            <button
-              onClick={logout}
-              style={{
-                background: 'none',
-                border: 'none',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px',
-                fontSize: '13px',
-                fontWeight: 700,
-                color: 'var(--color-on-surface-variant)',
-              }}
-            >
-              <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>
-                logout
-              </span>
-              <span>Sign Out</span>
-            </button>
           </div>
         </header>
       )}
