@@ -419,7 +419,7 @@ describe('Task 14: Security Module Integration Tests (Checkpoints & Screening Lo
   });
 
   describe('4. Passenger Screening Validation & Recording (POST /security/screenings)', () => {
-    it('records cleared screening on a confirmed booking and resolves passenger_id strictly from booking', async () => {
+    it('refuses screening if booking is only confirmed and not checked_in (409 Conflict)', async () => {
       const res = await fetch(`${baseUrl}/security/screenings`, {
         method: 'POST',
         headers: {
@@ -430,6 +430,24 @@ describe('Task 14: Security Module Integration Tests (Checkpoints & Screening Lo
           checkpoint_id: openCheckpointId,
           booking_ref: confirmedBookingRef,
           result: 'cleared',
+        }),
+      });
+      expect(res.status).toBe(409);
+      const data = await res.json();
+      expect(data.error).toMatch(/checked in/i);
+    });
+
+    it('records cleared screening on a checked_in booking and resolves passenger_id strictly from booking', async () => {
+      const res = await fetch(`${baseUrl}/security/screenings`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${secToken}`,
+        },
+        body: JSON.stringify({
+          checkpoint_id: openCheckpointId,
+          booking_ref: checkedInBookingRef,
+          result: 'cleared',
           notes: 'Standard carry-on check passed',
         }),
       });
@@ -437,7 +455,7 @@ describe('Task 14: Security Module Integration Tests (Checkpoints & Screening Lo
       const data = await res.json();
       expect(data.screening).toHaveProperty('id');
       expect(data.screening.checkpoint_id).toBe(openCheckpointId);
-      expect(data.screening.booking_id).toBe(confirmedBookingId);
+      expect(data.screening.booking_id).toBe(checkedInBookingId);
       expect(data.screening.result).toBe('cleared');
       expect(data.screening.screened_by).toBe(secUser.id);
       expect(data.passenger.id).toBe(passUser.id);

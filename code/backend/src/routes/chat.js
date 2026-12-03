@@ -376,35 +376,35 @@ chatRouter.post(
     const agentId = req.user.id;
 
     try {
-      const checkRes = await pool.query(
-        'SELECT id, user_id, status, assigned_agent_id FROM chat_session WHERE id = $1',
-        [sessionId]
-      );
-
-      if (checkRes.rows.length === 0) {
-        return res.status(404).json({ error: 'Chat session not found' });
-      }
-
-      const session = checkRes.rows[0];
-
-      if (session.status === 'closed') {
-        return res.status(400).json({ error: 'Cannot claim a closed chat session' });
-      }
-
-      if (session.status === 'assigned') {
-        return res.status(409).json({ error: 'Session is already claimed by another agent' });
-      }
-
-      // Claim session
+      // Atomic claim: only escalated sessions can transition to assigned
       const updateRes = await pool.query(
         `UPDATE chat_session
             SET status = 'assigned', assigned_agent_id = $1, updated_at = now()
-          WHERE id = $2
+          WHERE id = $2 AND status = 'escalated'
           RETURNING id, user_id, status, assigned_agent_id, started_at, closed_at, updated_at`,
         [agentId, sessionId]
       );
 
+      if (updateRes.rows.length === 0) {
+        const checkRes = await pool.query(
+          'SELECT status FROM chat_session WHERE id = $1',
+          [sessionId]
+        );
+        if (checkRes.rows.length === 0) {
+          return res.status(404).json({ error: 'Chat session not found' });
+        }
+        const currentStatus = checkRes.rows[0].status;
+        if (currentStatus === 'closed') {
+          return res.status(400).json({ error: 'Cannot claim a closed chat session' });
+        }
+        if (currentStatus === 'assigned') {
+          return res.status(409).json({ error: 'Session is already claimed by another agent' });
+        }
+        return res.status(409).json({ error: 'Only escalated chat sessions can be claimed' });
+      }
+
       const updated = updateRes.rows[0];
+      const session = updated;
 
       // Insert system notification message in chat
       await pool.query(
@@ -428,6 +428,15 @@ chatRouter.post(
 
       res.json({ session: updated, agent: { id: agentId, name: req.user.name } });
     } catch (err) {
+      if (err.code === '23505' || err.code === '23P01') {
+        return res.status(409).json({ error: 'Session claim conflicts with existing state' });
+      }
+      if (err.code === '23514') {
+        return res.status(400).json({ error: 'Invalid chat session state' });
+      }
+      if (err.code === '23503') {
+        return res.status(404).json({ error: 'Referenced chat session or agent not found' });
+      }
       console.error('claim session error:', err.message);
       res.status(500).json({ error: 'Could not claim chat session' });
     }
