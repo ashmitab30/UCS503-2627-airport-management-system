@@ -4,6 +4,7 @@ import { useSocket } from '../../context/SocketContext.jsx';
 import { apiFetch } from '../../api/client.js';
 import { styles, colors } from '../../styles.js';
 import { formatDate, formatTime } from '../../utils/format.js';
+import { friendlyError } from '../../utils/friendlyError.js';
 import {
   BAGGAGE_STATUSES,
   BAGGAGE_STATUS_LABELS,
@@ -257,7 +258,7 @@ export default function StaffBaggage() {
         handleLookupTag(statusModalTarget.bag.tag_number);
       }
     } catch (err) {
-      setStatusModalError(err.message || 'Failed to update baggage status');
+      setStatusModalError(friendlyError(err));
     } finally {
       setStatusModalSubmitting(false);
     }

@@ -93,6 +93,7 @@ describe('Security, Error Handling, API Root, and Socket Tests', () => {
         'resources',
         'resource-assignments',
         'bookings',
+        'passengers',
         'emergencies',
         'tracking',
         'connections',
@@ -103,6 +104,8 @@ describe('Security, Error Handling, API Root, and Socket Tests', () => {
         'security',
         'facilities',
         'chat',
+        'analytics',
+        'predictions',
       ];
       expect(data.modules).toEqual(expectedModules);
     });

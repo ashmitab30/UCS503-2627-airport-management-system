@@ -4,7 +4,9 @@ import { formatTrendDayLabel } from '../../utils/analyticsHelpers.js';
 export default function DelayTrendChart({ dailyDelayTrend = [] }) {
   const [activeIndex, setActiveIndex] = useState(null);
 
-  const points = Array.isArray(dailyDelayTrend) ? dailyDelayTrend : [];
+  const points = Array.isArray(dailyDelayTrend)
+    ? dailyDelayTrend.filter((d) => d && typeof d === 'object' && d.date)
+    : [];
   const hasPoints = points.length > 0;
 
   const maxDelay = Math.max(

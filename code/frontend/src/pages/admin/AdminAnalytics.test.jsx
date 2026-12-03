@@ -159,7 +159,7 @@ describe('AdminAnalytics (Operations Analytics page)', () => {
     });
     expect(formatDeltaBadge(null, { higherIsBetter: false, unit: '' })).toEqual({
       hasValue: false,
-      text: 'No comparison data',
+      text: 'No prior data',
       direction: null,
       tone: 'none',
     });
@@ -219,7 +219,7 @@ describe('AdminAnalytics (Operations Analytics page)', () => {
     expect(screen.getByText('+4.2%')).toBeDefined();
     expect(screen.getByText('-2.5 min')).toBeDefined();
     expect(screen.getByText('+2')).toBeDefined();
-    expect(screen.getByText('No comparison data')).toBeDefined();
+    expect(screen.getByText('No prior data')).toBeDefined();
 
     // All 7 delay reasons even when count is 0
     expect(screen.getByText('Weather')).toBeDefined();
@@ -394,5 +394,119 @@ describe('AdminAnalytics (Operations Analytics page)', () => {
     await waitFor(() => {
       expect(screen.getByText('Operations Analytics')).toBeDefined();
     });
+  });
+
+  it('keeps congestion card top-aligned without justify-between gap and notes zero-movement windows', async () => {
+    apiFetch.mockImplementation((url) => {
+      if (url === '/airports') return Promise.resolve({ airports: MOCK_AIRPORTS });
+      if (url.startsWith('/analytics/summary')) return Promise.resolve(MOCK_SUMMARY);
+      if (url.startsWith('/analytics/congestion')) {
+        return Promise.resolve({
+          ...MOCK_CONGESTION,
+          buckets: [
+            { terminal: 'T1', hour: '2026-12-03T10:00:00.000Z', departures: 0, arrivals: 0, total_movements: 0, level: 'low' },
+            { terminal: 'T1', hour: '2026-12-03T11:00:00.000Z', departures: 0, arrivals: 0, total_movements: 0, level: 'low' },
+          ],
+        });
+      }
+      if (url.startsWith('/predictions/delay-risk')) return Promise.resolve(MOCK_PREDICTIONS);
+      return Promise.resolve({});
+    });
+
+    render(
+      <MemoryRouter>
+        <AdminAnalytics />
+      </MemoryRouter>
+    );
+
+    const region = await screen.findByRole('region', { name: 'Terminal congestion forecast' });
+    await waitFor(() => {
+      expect(screen.getByText('No scheduled movements in the next 6 hours.')).toBeDefined();
+    });
+    expect(region.className).not.toContain('justify-between');
+  });
+
+  it('handles Last 90 days preset with null or sparse daily_delay_trend entries without crashing', async () => {
+    apiFetch.mockImplementation((url) => {
+      if (url === '/airports') return Promise.resolve({ airports: MOCK_AIRPORTS });
+      if (url.startsWith('/analytics/summary')) {
+        return Promise.resolve({
+          ...MOCK_SUMMARY,
+          range: { from: '2026-09-05T00:00:00.000Z', to: '2026-12-03T23:59:59.999Z', days: 90 },
+          delays_by_reason: null,
+          daily_delay_trend: [
+            null,
+            { date: '2026-11-10', total_flights: 4, delayed_flights: 0, avg_delay_minutes: null, cancellations: 0 },
+            { date: '2026-12-01', total_flights: 8, delayed_flights: 2, avg_delay_minutes: 22, cancellations: 0 },
+          ],
+        });
+      }
+      if (url.startsWith('/analytics/congestion')) return Promise.resolve(MOCK_CONGESTION);
+      if (url.startsWith('/predictions/delay-risk')) return Promise.resolve(MOCK_PREDICTIONS);
+      return Promise.resolve({});
+    });
+
+    render(
+      <MemoryRouter>
+        <AdminAnalytics />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('82.5%')).toBeDefined();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Last 90 days' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('resolved-range').textContent).toContain('90 days');
+    });
+  });
+
+  it('stacks KPI tile label above value and comparison indicator with "No prior data" tooltip when comparison is missing', async () => {
+    apiFetch.mockImplementation((url) => {
+      if (url === '/airports') return Promise.resolve({ airports: MOCK_AIRPORTS });
+      if (url.startsWith('/analytics/summary')) {
+        if (url.includes('from=')) {
+          return Promise.resolve({
+            ...MOCK_SUMMARY,
+            comparison: {
+              on_time_percent_delta: 4.2,
+              avg_delay_minutes_delta: null,
+              cancellations_delta: null,
+              missed_connections_delta: null,
+            },
+          });
+        }
+        return Promise.resolve(MOCK_SUMMARY);
+      }
+      if (url.startsWith('/analytics/congestion')) return Promise.resolve(MOCK_CONGESTION);
+      if (url.startsWith('/predictions/delay-risk')) return Promise.resolve(MOCK_PREDICTIONS);
+      return Promise.resolve({});
+    });
+
+    render(
+      <MemoryRouter>
+        <AdminAnalytics />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('82.5%')).toBeDefined();
+    });
+
+    const onTimeLabel = screen.getByText('On-time performance');
+    const onTimeDelta = screen.getByText('+4.2%');
+    expect(onTimeLabel).not.toBe(onTimeDelta);
+    expect(onTimeLabel.parentElement.className).toContain('flex-col');
+
+    const avgDelayLabel = screen.getByText('Average delay');
+    const priorDataBadges = screen.getAllByText('No prior data');
+    expect(priorDataBadges).toHaveLength(3);
+    expect(avgDelayLabel).not.toBe(priorDataBadges[0]);
+    expect(avgDelayLabel.parentElement.className).toContain('flex-col');
+    expect(priorDataBadges[0].closest('[title]')).not.toBeNull();
+    expect(priorDataBadges[0].closest('[title]').getAttribute('title')).toBe(
+      'No earlier period available to compare'
+    );
   });
 });

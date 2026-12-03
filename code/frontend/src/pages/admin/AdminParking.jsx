@@ -4,6 +4,7 @@ import { useSocket } from '../../context/SocketContext.jsx';
 import { apiFetch } from '../../api/client.js';
 import { styles, colors } from '../../styles.js';
 import { formatINR, formatDate, formatTime } from '../../utils/format.js';
+import { friendlyError } from '../../utils/friendlyError.js';
 import { getParkingStatusBadgeStyle } from '../../utils/parkingValidation.js';
 
 export default function AdminParking() {
@@ -132,7 +133,7 @@ export default function AdminParking() {
       const data = await apiFetch(`/parking/lots/${lotId}/occupancy`, { token });
       setOccupancyData(data);
     } catch (err) {
-      setActionError(err.message || 'Could not fetch lot occupancy');
+      setActionError(friendlyError(err));
     } finally {
       setOccupancyLoading(false);
     }
@@ -153,7 +154,7 @@ export default function AdminParking() {
       loadBookings();
       loadLots();
     } catch (err) {
-      setActionError(err.message || 'Could not record vehicle entry');
+      setActionError(friendlyError(err));
     } finally {
       setBusyId(null);
     }
@@ -174,7 +175,7 @@ export default function AdminParking() {
       loadBookings();
       loadLots();
     } catch (err) {
-      setActionError(err.message || 'Could not record vehicle exit');
+      setActionError(friendlyError(err));
     } finally {
       setBusyId(null);
     }
@@ -195,7 +196,7 @@ export default function AdminParking() {
       loadBookings();
       loadLots();
     } catch (err) {
-      setActionError(err.message || 'Could not cancel reservation');
+      setActionError(friendlyError(err));
     } finally {
       setBusyId(null);
     }

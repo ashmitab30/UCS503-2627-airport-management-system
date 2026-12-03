@@ -4,6 +4,7 @@ import { useSocket } from '../../context/SocketContext.jsx';
 import { apiFetch } from '../../api/client.js';
 import AirportSelect from '../../components/common/AirportSelect.jsx';
 import { styles, colors } from '../../styles.js';
+import { friendlyError } from '../../utils/friendlyError.js';
 import {
   FACILITY_TYPES,
   FACILITY_STATUSES,
@@ -196,7 +197,7 @@ export default function AdminFacilities() {
       loadFacilities();
       setTimeout(() => setActionSuccess(null), 4000);
     } catch (err) {
-      setModalError(err.message || 'Operation failed');
+      setModalError(friendlyError(err));
     } finally {
       setModalSubmitting(false);
     }
@@ -218,7 +219,7 @@ export default function AdminFacilities() {
       loadFacilities();
       setTimeout(() => setActionSuccess(null), 4000);
     } catch (err) {
-      setActionError(err.message || 'Could not update facility status');
+      setActionError(friendlyError(err));
     } finally {
       setBusyId(null);
     }
@@ -240,7 +241,7 @@ export default function AdminFacilities() {
       loadFacilities();
       setTimeout(() => setActionSuccess(null), 4000);
     } catch (err) {
-      setDeleteError(err.message || 'Could not delete facility');
+      setDeleteError(friendlyError(err));
     } finally {
       setDeleteSubmitting(false);
     }
