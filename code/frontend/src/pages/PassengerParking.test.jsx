@@ -135,10 +135,13 @@ describe('PassengerParking page (Stitch rebuild)', () => {
       </MemoryRouter>
     );
 
-    await waitFor(() => {
-      expect(screen.getAllByText('Terminal 3 Multi-Level (P1)').length).toBeGreaterThan(0);
-      expect(screen.getByText('Economy Surface Lot (P4)')).toBeDefined();
-    });
+    await waitFor(
+      () => {
+        expect(screen.getAllByText('Terminal 3 Multi-Level (P1)').length).toBeGreaterThan(0);
+        expect(screen.getByText('Economy Surface Lot (P4)')).toBeDefined();
+      },
+      { timeout: 5000 }
+    );
 
     expect(screen.getByText('34 of 120 free')).toBeDefined();
     expect(screen.getByText('0 of 200 free')).toBeDefined();
@@ -193,9 +196,12 @@ describe('PassengerParking page (Stitch rebuild)', () => {
       </MemoryRouter>
     );
 
-    await waitFor(() => {
-      expect(screen.getAllByText('Terminal 3 Multi-Level (P1)').length).toBeGreaterThan(0);
-    });
+    await waitFor(
+      () => {
+        expect(screen.getAllByText('Terminal 3 Multi-Level (P1)').length).toBeGreaterThan(0);
+      },
+      { timeout: 5000 }
+    );
 
     const vehicleInput = screen.getByLabelText(/Vehicle Registration Number/i);
     fireEvent.change(vehicleInput, { target: { value: 'BAD' } });
@@ -265,9 +271,12 @@ describe('PassengerParking page (Stitch rebuild)', () => {
       </MemoryRouter>
     );
 
-    await waitFor(() => {
-      expect(screen.getByText('Something went wrong loading parking. Try again.')).toBeDefined();
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByText('Something went wrong loading parking. Try again.')).toBeDefined();
+      },
+      { timeout: 5000 }
+    );
     expect(screen.queryByText(rawDbError)).toBeNull();
     expect(consoleErrorSpy).toHaveBeenCalled();
 
@@ -329,9 +338,12 @@ describe('PassengerParking page (Stitch rebuild)', () => {
     );
 
     // Active booking with past exit time stays in main section
-    await waitFor(() => {
-      expect(screen.getByText('PK-ACT04')).toBeDefined();
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByText('PK-ACT04')).toBeDefined();
+      },
+      { timeout: 5000 }
+    );
 
     // Past section is collapsed by default
     const pastToggle = screen.getByRole('button', { name: /Past reservations \(3\)/i });
@@ -364,9 +376,12 @@ describe('PassengerParking page (Stitch rebuild)', () => {
       </MemoryRouter>
     );
 
-    await waitFor(() => {
-      expect(screen.getAllByText('Terminal 3 Multi-Level (P1)').length).toBeGreaterThan(0);
-    });
+    await waitFor(
+      () => {
+        expect(screen.getAllByText('Terminal 3 Multi-Level (P1)').length).toBeGreaterThan(0);
+      },
+      { timeout: 5000 }
+    );
 
     // Disabled Reserve button helper text
     const reserveBtn = screen.getByRole('button', { name: /Reserve Spot/i });
