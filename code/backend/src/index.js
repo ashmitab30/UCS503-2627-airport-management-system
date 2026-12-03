@@ -37,6 +37,8 @@ import { parkingRouter } from './routes/parking.js';
 import { securityRouter } from './routes/security.js';
 import { facilitiesRouter } from './routes/facilities.js';
 import { chatRouter } from './routes/chat.js';
+import { analyticsRouter } from './routes/analytics.js';
+import { predictionsRouter } from './routes/predictions.js';
 import { cleanupExpiredHolds } from './services/bookingService.js';
 
 const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf-8'));
@@ -126,6 +128,8 @@ app.use('/parking', parkingRouter);
 app.use('/security', securityRouter);
 app.use('/facilities', facilitiesRouter);
 app.use('/chat', chatRouter);
+app.use('/analytics', analyticsRouter);
+app.use('/predictions', predictionsRouter);
 
 app.get('/', (req, res) => {
   res.json({

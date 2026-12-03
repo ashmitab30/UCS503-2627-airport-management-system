@@ -10,17 +10,28 @@ const VALID_STATUSES = ['available', 'occupied', 'maintenance', 'locked'];
 
 // POST /gates — admin, ops_manager.
 gatesRouter.post('/', authenticate, requireRole('admin', 'ops_manager'), async (req, res) => {
-  const { airport_id, code, size_class } = req.body;
+  const { airport_id, code, size_class, terminal } = req.body;
   if (!airport_id || !code || !VALID_SIZES.includes(size_class)) {
     return res.status(400).json({
       error: `airport_id, code and size_class (${VALID_SIZES.join('|')}) are required`,
     });
   }
+  let normalizedTerminal = null;
+  if (terminal !== undefined && terminal !== null) {
+    if (typeof terminal !== 'string') {
+      return res.status(400).json({ error: 'terminal must be a string' });
+    }
+    const trimmed = terminal.trim();
+    if (trimmed.length > 20) {
+      return res.status(400).json({ error: 'terminal cannot exceed 20 characters' });
+    }
+    normalizedTerminal = trimmed.length > 0 ? trimmed : null;
+  }
   try {
     const { rows } = await pool.query(
-      `INSERT INTO gate (airport_id, code, size_class) VALUES ($1, $2, $3)
-       RETURNING id, airport_id, code, size_class, status`,
-      [airport_id, code.toUpperCase(), size_class]
+      `INSERT INTO gate (airport_id, code, size_class, terminal) VALUES ($1, $2, $3, $4)
+       RETURNING id, airport_id, code, size_class, status, terminal`,
+      [airport_id, code.toUpperCase(), size_class, normalizedTerminal]
     );
     res.status(201).json({ gate: rows[0] });
   } catch (err) {
@@ -37,7 +48,7 @@ gatesRouter.get('/', authenticate, requireRole(...STAFF_ROLES), async (req, res)
   const { airport_id } = req.query;
   try {
     const { rows } = await pool.query(
-      `SELECT id, airport_id, code, size_class, status FROM gate
+      `SELECT id, airport_id, code, size_class, status, terminal FROM gate
        WHERE ($1::int IS NULL OR airport_id = $1)
        ORDER BY code`,
       [airport_id || null]

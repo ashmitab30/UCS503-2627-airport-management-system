@@ -126,5 +126,34 @@ export const SUPPORT_AGENT_ROLES = ['ground_crew', 'ops_manager', 'admin'];
 export const CHECK_IN_OPEN_HOURS_BEFORE_DEPARTURE = 24;
 export const CHECK_IN_CLOSE_MINUTES_BEFORE_DEPARTURE = 60;
 
+// Analytics, congestion & delay-risk prediction constants
+export const ANALYTICS_TIMEZONE = 'Asia/Kolkata';
+export const ON_TIME_THRESHOLD_MINUTES = 15;
+export const ANALYTICS_DEFAULT_DAYS = 14;
+export const ANALYTICS_MAX_DAYS = 90;
+
+export const CONGESTION_DEFAULT_HOURS = 6;
+export const CONGESTION_MAX_HOURS = 48;
+export const CONGESTION_THRESHOLDS = {
+  LOW_MAX: 3,
+  MEDIUM_MAX: 6,
+};
+
+export const PREDICTION_DEFAULT_HOURS = 24;
+export const PREDICTION_MAX_HOURS = 72;
+export const PREDICTION_DEFAULT_LIMIT = 20;
+export const PREDICTION_MAX_LIMIT = 100;
+
+export const DELAY_RISK_WEIGHTS = {
+  INBOUND_DELAY: 0.4,
+  HISTORICAL_RATE: 0.35,
+  TURNAROUND_INCOMPLETE: 0.25,
+};
+export const INBOUND_DELAY_CAP_MINUTES = 60;
+export const HISTORICAL_DELAY_MIN_SAMPLE = 5;
+export const DELAY_RISK_LEVEL_THRESHOLDS = {
+  LOW_MAX: 33,
+  MEDIUM_MAX: 66,
+};
 
 
