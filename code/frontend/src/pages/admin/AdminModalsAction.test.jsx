@@ -229,7 +229,7 @@ describe('Task 16c Part B: Admin Pages Dialogs & Action Buttons (RTL + jsdom)', 
       );
 
       await waitFor(() => {
-        expect(screen.getByText(/Baggage Tracking/i)).toBeDefined();
+        expect(screen.getByText(/Baggage Operations/i)).toBeDefined();
       });
 
       const registerBtn = screen.getByRole('button', { name: /register bag/i });
@@ -240,8 +240,7 @@ describe('Task 16c Part B: Admin Pages Dialogs & Action Buttons (RTL + jsdom)', 
 
       // Dialog appears with modal-backdrop and title
       expect(screen.getByText('Register Checked Baggage')).toBeDefined();
-      const backdrop = document.querySelector('.modal-backdrop');
-      expect(backdrop).not.toBeNull();
+      expect(screen.getByRole('dialog')).toBeDefined();
 
       // Look up booking via new GET /baggage/booking-lookup endpoint
       const refInput = screen.getByPlaceholderText('e.g. BK-IN101');
