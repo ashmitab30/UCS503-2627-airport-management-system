@@ -15,8 +15,10 @@ async function getEmployeeIdForUser(userId) {
 // works in real life, and it's a nice small role-boundary check to
 // demo: you can only clock into YOUR shift.
 attendanceRouter.post('/clock-in', authenticate, requireAuth, async (req, res) => {
-  const { shift_id } = req.body;
-  if (!shift_id) return res.status(400).json({ error: 'shift_id is required' });
+  const shiftId = parseInt(req.body?.shift_id, 10);
+  if (!Number.isInteger(shiftId) || shiftId <= 0) {
+    return res.status(400).json({ error: 'shift_id must be a positive integer' });
+  }
 
   try {
     const employeeId = await getEmployeeIdForUser(req.user.id);
@@ -26,7 +28,7 @@ attendanceRouter.post('/clock-in', authenticate, requireAuth, async (req, res) =
 
     const shiftResult = await pool.query(
       'SELECT id, employee_id FROM shift WHERE id = $1',
-      [shift_id]
+      [shiftId]
     );
     if (shiftResult.rows.length === 0) {
       return res.status(404).json({ error: 'Shift not found' });
@@ -36,21 +38,27 @@ attendanceRouter.post('/clock-in', authenticate, requireAuth, async (req, res) =
     }
 
     const existing = await pool.query(
-      'SELECT id FROM attendance WHERE shift_id = $1 AND clock_out IS NULL',
-      [shift_id]
+      'SELECT id, shift_id FROM attendance WHERE employee_id = $1 AND clock_out IS NULL',
+      [employeeId]
     );
     if (existing.rows.length > 0) {
-      return res.status(409).json({ error: 'Already clocked in for this shift', attendance_id: existing.rows[0].id });
+      return res.status(409).json({
+        error: 'Already clocked in to an active shift. Please clock out first.',
+        attendance_id: existing.rows[0].id,
+      });
     }
 
     const { rows } = await pool.query(
       `INSERT INTO attendance (employee_id, shift_id, clock_in)
        VALUES ($1, $2, now())
        RETURNING id, employee_id, shift_id, clock_in, clock_out`,
-      [employeeId, shift_id]
+      [employeeId, shiftId]
     );
     res.status(201).json({ attendance: rows[0] });
   } catch (err) {
+    if (err.code === '23505') {
+      return res.status(409).json({ error: 'Already clocked in to an active shift. Please clock out first.' });
+    }
     console.error('clock-in error:', err.message);
     res.status(500).json({ error: 'Could not clock in' });
   }

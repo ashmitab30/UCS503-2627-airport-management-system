@@ -37,10 +37,14 @@ shiftsRouter.post(
         employee_id,
       ]);
 
-      const employeeExists = await client.query('SELECT id FROM employee WHERE id = $1', [employee_id]);
+      const employeeExists = await client.query('SELECT id, status FROM employee WHERE id = $1', [employee_id]);
       if (employeeExists.rows.length === 0) {
         await client.query('ROLLBACK');
         return res.status(404).json({ error: 'Employee not found' });
+      }
+      if (employeeExists.rows[0].status === 'on_leave') {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ error: 'Cannot assign shift to an employee who is on leave' });
       }
 
       const conflictResult = await checkShiftConflict(employee_id, start_time, end_time, null, client);
@@ -63,6 +67,11 @@ shiftsRouter.post(
       res.status(201).json({ shift: rows[0] });
     } catch (err) {
       await client.query('ROLLBACK');
+      if (err.code === '23P01') {
+        return res.status(409).json({
+          error: 'Shift conflicts with an existing shift for this employee',
+        });
+      }
       console.error('create shift error:', err.message);
       res.status(500).json({ error: 'Could not create shift' });
     } finally {

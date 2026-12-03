@@ -61,7 +61,7 @@ resourceAssignmentsRouter.post(
         resource_id,
       ]);
 
-      const resourceExists = await client.query('SELECT id, status FROM resource WHERE id = $1', [resource_id]);
+      const resourceExists = await client.query('SELECT id, airport_id, status FROM resource WHERE id = $1', [resource_id]);
       if (resourceExists.rows.length === 0) {
         await client.query('ROLLBACK');
         return res.status(404).json({ error: 'Resource not found' });
@@ -72,7 +72,7 @@ resourceAssignmentsRouter.post(
       }
 
       const flightExists = await client.query(
-        'SELECT id, status, scheduled_departure, actual_departure FROM flight WHERE id = $1',
+        'SELECT id, origin_id, status, scheduled_departure, actual_departure FROM flight WHERE id = $1',
         [flight_id]
       );
       if (flightExists.rows.length === 0) {
@@ -81,6 +81,13 @@ resourceAssignmentsRouter.post(
       }
 
       const flight = flightExists.rows[0];
+      if (resourceExists.rows[0].airport_id !== flight.origin_id) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({
+          error: 'Resource must belong to the flight origin airport',
+          code: 'AIRPORT_MISMATCH',
+        });
+      }
       if (flight.status === 'cancelled') {
         await client.query('ROLLBACK');
         return res.status(409).json({ error: 'Cannot assign resources to a cancelled flight', code: 'FLIGHT_CANCELLED' });
@@ -110,6 +117,11 @@ resourceAssignmentsRouter.post(
       res.status(201).json({ resource_assignment: rows[0] });
     } catch (err) {
       await client.query('ROLLBACK');
+      if (err.code === '23P01') {
+        return res.status(409).json({
+          error: 'Resource is already assigned during this window',
+        });
+      }
       console.error('create resource assignment error:', err.message);
       res.status(500).json({ error: 'Could not create resource assignment' });
     } finally {

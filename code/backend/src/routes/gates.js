@@ -1,6 +1,8 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import { pool } from '../db/pool.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
+import { validate } from '../middleware/validate.js';
 import { STAFF_ROLES } from '../constants/index.js';
 
 export const gatesRouter = Router();
@@ -8,33 +10,48 @@ export const gatesRouter = Router();
 const VALID_SIZES = ['small', 'medium', 'large', 'jumbo'];
 const VALID_STATUSES = ['available', 'occupied', 'maintenance', 'locked'];
 
+const createGateSchema = z.object({
+  airport_id: z.coerce
+    .number()
+    .int('airport_id must be a positive integer')
+    .positive('airport_id must be a positive integer'),
+  code: z
+    .string()
+    .trim()
+    .min(1, 'Gate code is required')
+    .max(10, 'Gate code must be at most 10 characters')
+    .transform((c) => c.toUpperCase()),
+  size_class: z.enum(VALID_SIZES, {
+    errorMap: () => ({ message: `size_class must be one of: ${VALID_SIZES.join(', ')}` }),
+  }),
+  terminal: z
+    .string()
+    .trim()
+    .max(20, 'terminal cannot exceed 20 characters')
+    .optional()
+    .nullable()
+    .transform((v) => (v && v.length > 0 ? v : null)),
+});
+
 // POST /gates — admin, ops_manager.
-gatesRouter.post('/', authenticate, requireRole('admin', 'ops_manager'), async (req, res) => {
+gatesRouter.post('/', authenticate, requireRole('admin', 'ops_manager'), validate({ body: createGateSchema }), async (req, res) => {
   const { airport_id, code, size_class, terminal } = req.body;
-  if (!airport_id || !code || !VALID_SIZES.includes(size_class)) {
-    return res.status(400).json({
-      error: `airport_id, code and size_class (${VALID_SIZES.join('|')}) are required`,
-    });
-  }
-  let normalizedTerminal = null;
-  if (terminal !== undefined && terminal !== null) {
-    if (typeof terminal !== 'string') {
-      return res.status(400).json({ error: 'terminal must be a string' });
-    }
-    const trimmed = terminal.trim();
-    if (trimmed.length > 20) {
-      return res.status(400).json({ error: 'terminal cannot exceed 20 characters' });
-    }
-    normalizedTerminal = trimmed.length > 0 ? trimmed : null;
-  }
   try {
+    const apRes = await pool.query('SELECT id FROM airport WHERE id = $1', [airport_id]);
+    if (apRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Airport not found' });
+    }
+
     const { rows } = await pool.query(
       `INSERT INTO gate (airport_id, code, size_class, terminal) VALUES ($1, $2, $3, $4)
        RETURNING id, airport_id, code, size_class, status, terminal`,
-      [airport_id, code.toUpperCase(), size_class, normalizedTerminal]
+      [airport_id, code, size_class, terminal ?? null]
     );
     res.status(201).json({ gate: rows[0] });
   } catch (err) {
+    if (err.code === '23503') {
+      return res.status(404).json({ error: 'Airport not found' });
+    }
     if (err.code === '23505') {
       return res.status(409).json({ error: `Gate ${code} already exists at this airport` });
     }
