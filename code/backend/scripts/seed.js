@@ -54,12 +54,20 @@ async function upsertAircraftType(model, capacity, sizeClass) {
   return rows[0].id;
 }
 
-async function upsertGate(airportId, code, sizeClass) {
+async function upsertGate(airportId, code, sizeClass, terminal = null) {
   const existing = await pool.query('SELECT id FROM gate WHERE airport_id = $1 AND code = $2', [airportId, code]);
-  if (existing.rows.length > 0) return existing.rows[0].id;
+  if (existing.rows.length > 0) {
+    if (terminal !== null) {
+      await pool.query('UPDATE gate SET terminal = COALESCE($1, terminal) WHERE id = $2', [
+        terminal,
+        existing.rows[0].id,
+      ]);
+    }
+    return existing.rows[0].id;
+  }
   const { rows } = await pool.query(
-    'INSERT INTO gate (airport_id, code, size_class) VALUES ($1, $2, $3) RETURNING id',
-    [airportId, code, sizeClass]
+    'INSERT INTO gate (airport_id, code, size_class, terminal) VALUES ($1, $2, $3, $4) RETURNING id',
+    [airportId, code, sizeClass, terminal]
   );
   return rows[0].id;
 }
@@ -77,6 +85,9 @@ async function upsertSampleFlight({
   status = 'scheduled',
   actualDeparture = null,
   actualArrival = null,
+  estimatedDeparture = null,
+  estimatedArrival = null,
+  tailNumber = null,
 }) {
   const existing = await pool.query('SELECT id FROM flight WHERE flight_number = $1', [flightNumber]);
   if (existing.rows.length > 0) {
@@ -85,8 +96,11 @@ async function upsertSampleFlight({
       `UPDATE flight
        SET aircraft_type_id = $1, origin_id = $2, dest_id = $3,
            scheduled_departure = $4, scheduled_arrival = $5, gate_id = $6,
-           status = $7, base_price_cents = $8, actual_departure = $9, actual_arrival = $10
-       WHERE id = $11`,
+           status = $7, base_price_cents = $8, actual_departure = $9, actual_arrival = $10,
+           estimated_departure = $11,
+           estimated_arrival = $12,
+           tail_number = COALESCE($13, tail_number)
+       WHERE id = $14`,
       [
         aircraftTypeId,
         originId,
@@ -98,6 +112,9 @@ async function upsertSampleFlight({
         basePriceCents,
         actualDeparture,
         actualArrival,
+        estimatedDeparture ?? scheduledDeparture,
+        estimatedArrival ?? scheduledArrival,
+        tailNumber,
         flightId,
       ]
     );
@@ -125,8 +142,8 @@ async function upsertSampleFlight({
   const { rows } = await pool.query(
     `INSERT INTO flight (flight_number, aircraft_type_id, origin_id, dest_id,
                          scheduled_departure, scheduled_arrival, gate_id, status, base_price_cents,
-                         actual_departure, actual_arrival)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                         actual_departure, actual_arrival, estimated_departure, estimated_arrival, tail_number)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
      RETURNING id`,
     [
       flightNumber,
@@ -140,6 +157,9 @@ async function upsertSampleFlight({
       basePriceCents,
       actualDeparture,
       actualArrival,
+      estimatedDeparture ?? scheduledDeparture,
+      estimatedArrival ?? scheduledArrival,
+      tailNumber,
     ]
   );
   const flightId = rows[0].id;
@@ -197,16 +217,16 @@ export async function runSeed({ endPool = true, force = false } = {}) {
   const b777 = await upsertAircraftType('Boeing 777', 396, 'large');
   console.log(`Aircraft types: A320=${a320}, ATR72=${atr72}, B777=${b777}`);
 
-  const gateDelA1 = await upsertGate(del, 'A1', 'small');
-  const gateDelA2 = await upsertGate(del, 'A2', 'medium');
-  const gateDelA3 = await upsertGate(del, 'A3', 'medium');
-  const gateDelB1 = await upsertGate(del, 'B1', 'large');
-  const gateBomC1 = await upsertGate(bom, 'C1', 'medium');
-  const gateBomC2 = await upsertGate(bom, 'C2', 'large');
-  const gateBlrD1 = await upsertGate(blr, 'D1', 'medium');
-  const gateMaa1 = await upsertGate(maa, 'M1', 'medium');
-  const gateHyd1 = await upsertGate(hyd, 'H1', 'medium');
-  const gateCcu1 = await upsertGate(ccu, 'K1', 'medium');
+  const gateDelA1 = await upsertGate(del, 'A1', 'small', 'T1');
+  const gateDelA2 = await upsertGate(del, 'A2', 'medium', 'T1');
+  const gateDelA3 = await upsertGate(del, 'A3', 'medium', 'T2');
+  const gateDelB1 = await upsertGate(del, 'B1', 'large', 'T3');
+  const gateBomC1 = await upsertGate(bom, 'C1', 'medium', 'T1');
+  const gateBomC2 = await upsertGate(bom, 'C2', 'large', 'T2');
+  const gateBlrD1 = await upsertGate(blr, 'D1', 'medium', 'T1');
+  const gateMaa1 = await upsertGate(maa, 'M1', 'medium', 'T1');
+  const gateHyd1 = await upsertGate(hyd, 'H1', 'medium', 'T1');
+  const gateCcu1 = await upsertGate(ccu, 'K1', 'medium', 'T2');
   const gateGoi1 = await upsertGate(goi, 'G1', 'medium');
   const gateAmd1 = await upsertGate(amd, 'A1', 'medium');
   const gatePnq1 = await upsertGate(pnq, 'P1', 'medium');
@@ -753,7 +773,7 @@ export async function runSeed({ endPool = true, force = false } = {}) {
   );
   await pool.query(
     `INSERT INTO delay_log (flight_id, minutes, delay_minutes, reason_code, logged_at, logged_by, "timestamp")
-     VALUES ($1, $2, $2, 'WEATHER', now(), $3, now())`,
+     VALUES ($1, $2, $2, 'WX', now(), $3, now())`,
     [fBlrIn, 50, userId]
   ).catch(() => {});
   await upsertDemoConnectionRecord(fBlrIn, fBlrOut, 40, 10, 'missed', bIn3, bOut3);
@@ -2141,6 +2161,148 @@ export async function runSeed({ endPool = true, force = false } = {}) {
     }
 
     console.log('Support chat demo conversations (closed, escalated, and assigned) seeded successfully.');
+
+  // ── 8. HISTORICAL ANALYTICS DEMO DATA (28 days, deterministic & idempotent) ─
+  // Clearly separated demo data for Week 9 analytics, congestion, and delay-risk charts.
+  // Keyed deterministically by flight number and UTC day offset (no Math.random).
+  const histReasons = ['WX', 'TECH', 'ATC', 'LATE_INBOUND', 'GROUND', 'SEC', 'CREW'];
+  const histRoutes = [
+    { origin: del, dest: bom, gate: gateDelA1, tail: 'VT-ANL', price: 610000 },
+    { origin: bom, dest: blr, gate: gateBomC1, tail: 'VT-BML', price: 490000 },
+    { origin: del, dest: maa, gate: gateDelA3, tail: 'VT-BLR', price: 680000 },
+    { origin: blr, dest: del, gate: gateBlrD1, tail: 'VT-ANL', price: 650000 },
+    { origin: del, dest: hyd, gate: gateDelB1, tail: 'VT-BML', price: 590000 },
+  ];
+  const dayStartUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 0, 0, 0));
+
+  async function upsertPrimaryDelayLog(flightId, delayMin, reasonCode, loggedAtIso) {
+    const existingLog = await pool.query(
+      'SELECT id FROM delay_log WHERE flight_id = $1 AND is_cascade = FALSE ORDER BY id ASC LIMIT 1',
+      [flightId]
+    );
+    if (existingLog.rows.length > 0) {
+      await pool.query(
+        `UPDATE delay_log
+         SET minutes = $1, delay_minutes = $1, reason_code = $2, logged_at = $3, "timestamp" = $3, logged_by = $4
+         WHERE id = $5`,
+        [delayMin, reasonCode, loggedAtIso, userId, existingLog.rows[0].id]
+      );
+    } else {
+      await pool.query(
+        `INSERT INTO delay_log (flight_id, minutes, delay_minutes, reason_code, logged_at, "timestamp", logged_by, is_cascade)
+         VALUES ($1, $2, $2, $3, $4, $4, $5, FALSE)`,
+        [flightId, delayMin, reasonCode, loggedAtIso, userId]
+      );
+    }
+  }
+
+  // Remove any superseded odd/even demo flights from earlier seed runs
+  await pool.query(
+    `DELETE FROM connection
+     WHERE inbound_flight_id IN (
+       SELECT id FROM flight
+       WHERE (flight_number ~ '^AI-9(0[1-9]|1[0-9]|2[0-8])$' AND (RIGHT(flight_number, 2)::int % 2) = 0)
+          OR (flight_number ~ '^6E-9(0[1-9]|1[0-9]|2[0-8])$' AND (RIGHT(flight_number, 2)::int % 2) = 1)
+     ) OR outbound_flight_id IN (
+       SELECT id FROM flight
+       WHERE (flight_number ~ '^AI-9(0[1-9]|1[0-9]|2[0-8])$' AND (RIGHT(flight_number, 2)::int % 2) = 0)
+          OR (flight_number ~ '^6E-9(0[1-9]|1[0-9]|2[0-8])$' AND (RIGHT(flight_number, 2)::int % 2) = 1)
+     )`
+  );
+  await pool.query(
+    `DELETE FROM flight
+     WHERE (flight_number ~ '^AI-9(0[1-9]|1[0-9]|2[0-8])$' AND (RIGHT(flight_number, 2)::int % 2) = 0)
+        OR (flight_number ~ '^6E-9(0[1-9]|1[0-9]|2[0-8])$' AND (RIGHT(flight_number, 2)::int % 2) = 1)`
+  );
+
+  const histFlightIds = [];
+  for (let d = 1; d <= 28; d += 1) {
+    const prefix = d % 2 === 1 ? 'AI' : '6E';
+    const flightNumber = `${prefix}-${900 + d}`;
+    const route = histRoutes[d % histRoutes.length];
+    const depHour = d % 2 === 1 ? 6 : 14;
+    const schedDepMs = dayStartUtc.getTime() - d * 86_400_000 + depHour * 3600_000;
+    const schedArrMs = schedDepMs + 2 * 3600_000;
+
+    const isCancelled = d === 7 || d === 21;
+    const isDelayed = !isCancelled && d % 3 === 0;
+    const delayMin = isDelayed ? 20 + ((d * 7) % 45) : (d % 5) * 2;
+    const status = isCancelled ? 'cancelled' : 'landed';
+    const actualDepIso = isCancelled ? null : new Date(schedDepMs + delayMin * 60_000).toISOString();
+    const actualArrIso = isCancelled ? null : new Date(schedArrMs + delayMin * 60_000).toISOString();
+
+    const fId = await upsertSampleFlight({
+      flightNumber,
+      aircraftTypeId: a320,
+      originId: route.origin,
+      destId: route.dest,
+      scheduledDeparture: new Date(schedDepMs).toISOString(),
+      scheduledArrival: new Date(schedArrMs).toISOString(),
+      gateId: route.gate,
+      basePriceCents: route.price,
+      sizeClass: 'medium',
+      status,
+      actualDeparture: actualDepIso,
+      actualArrival: actualArrIso,
+      estimatedDeparture: actualDepIso ?? new Date(schedDepMs).toISOString(),
+      estimatedArrival: actualArrIso ?? new Date(schedArrMs).toISOString(),
+      tailNumber: route.tail,
+    });
+    histFlightIds.push(fId);
+
+    if (isDelayed) {
+      const reasonCode = histReasons[(Math.floor(d / 3) - 1) % histReasons.length];
+      await upsertPrimaryDelayLog(fId, delayMin, reasonCode, new Date(schedDepMs).toISOString());
+    }
+  }
+
+  // Deterministic historical missed connections (2 in current 14-day window, 1 in previous 14-day window)
+  const missedPairs = [
+    [histFlightIds[1], histFlightIds[2]],   // days 2-3 (within current 14d)
+    [histFlightIds[8], histFlightIds[9]],   // days 9-10 (within current 14d)
+    [histFlightIds[18], histFlightIds[19]], // days 19-20 (within previous 14d)
+  ];
+  for (const [inId, outId] of missedPairs) {
+    if (inId && outId && inId !== outId) {
+      await upsertDemoConnectionRecord(inId, outId, 45, 12, 'missed', null, null);
+    }
+  }
+
+  // Upcoming busy-hour departures at DEL T1/T2 + delayed inbound aircraft rotation for congestion & prediction demos
+  const nextHourStart = new Date(now);
+  nextHourStart.setUTCMinutes(0, 0, 0);
+  const busyBaseMs = nextHourStart.getTime() + 3600_000;
+  await upsertSampleFlight({
+    flightNumber: 'AI-990',
+    aircraftTypeId: a320,
+    originId: bom,
+    destId: del,
+    scheduledDeparture: new Date(busyBaseMs - 2 * 3600_000).toISOString(),
+    scheduledArrival: new Date(busyBaseMs - 15 * 60_000).toISOString(),
+    gateId: gateBomC1,
+    basePriceCents: 610000,
+    sizeClass: 'medium',
+    status: 'delayed',
+    estimatedDeparture: new Date(busyBaseMs - 90 * 60_000).toISOString(),
+    estimatedArrival: new Date(busyBaseMs + 15 * 60_000).toISOString(),
+    tailNumber: 'VT-ANL',
+  });
+  for (let i = 1; i <= 4; i += 1) {
+    await upsertSampleFlight({
+      flightNumber: `AI-99${i}`,
+      aircraftTypeId: a320,
+      originId: del,
+      destId: i % 2 === 0 ? blr : bom,
+      scheduledDeparture: new Date(busyBaseMs + i * 10 * 60_000).toISOString(),
+      scheduledArrival: new Date(busyBaseMs + (120 + i * 10) * 60_000).toISOString(),
+      gateId: i <= 2 ? gateDelA1 : gateDelA2,
+      basePriceCents: 620000,
+      sizeClass: 'medium',
+      status: 'scheduled',
+      tailNumber: i === 1 ? 'VT-ANL' : `VT-DL${i}`,
+    });
+  }
+  console.log('Historical analytics demo data (28 flights over 28 days, 8 delays, 2 cancellations, 3 missed connections, busy DEL hour) seeded.');
 
   console.log('Seed complete.');
   if (endPool) {
