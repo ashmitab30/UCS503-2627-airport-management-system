@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Link, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import { SocketProvider } from './context/SocketContext.jsx';
@@ -22,6 +22,7 @@ import AdminEmergencies from './pages/admin/AdminEmergencies.jsx';
 import AdminBookings from './pages/admin/AdminBookings.jsx';
 import AdminPassengers from './pages/admin/AdminPassengers.jsx';
 import AdminConnections from './pages/admin/AdminConnections.jsx';
+const AdminAnalytics = lazy(() => import('./pages/admin/AdminAnalytics.jsx'));
 import StaffLayout from './pages/staff/StaffLayout.jsx';
 import StaffHome from './pages/staff/StaffHome.jsx';
 import StaffTurnaround from './pages/staff/StaffTurnaround.jsx';
@@ -170,6 +171,16 @@ export default function App() {
             <Route path="assistance" element={<AdminAssistance />} />
             <Route path="bookings" element={<AdminBookings />} />
             <Route path="connections" element={<AdminConnections />} />
+            <Route
+              path="analytics"
+              element={
+                <ProtectedRoute roles={['admin', 'ops_manager']}>
+                  <Suspense fallback={<div className="p-6 text-sm text-on-surface-variant">Loading analytics...</div>}>
+                    <AdminAnalytics />
+                  </Suspense>
+                </ProtectedRoute>
+              }
+            />
             <Route path="facilities" element={<AdminFacilities />} />
             <Route path="support" element={<SupportConsole />} />
           </Route>
