@@ -248,6 +248,18 @@ facilitiesRouter.post(
 
       res.status(201).json({ facility });
     } catch (err) {
+      if (err.code === '23505') {
+        return res.status(409).json({ error: 'A facility with this name already exists in this terminal at the selected airport' });
+      }
+      if (err.code === '23514') {
+        return res.status(400).json({ error: 'Invalid facility field value' });
+      }
+      if (err.code === '23P01') {
+        return res.status(409).json({ error: 'Facility conflicts with existing data' });
+      }
+      if (err.code === '23503') {
+        return res.status(400).json({ error: 'Airport not found' });
+      }
       console.error('create facility error:', err.message);
       res.status(500).json({ error: 'Could not create facility' });
     }
@@ -359,6 +371,18 @@ facilitiesRouter.patch(
 
       res.json({ facility });
     } catch (err) {
+      if (err.code === '23505') {
+        return res.status(409).json({ error: 'A facility with this name already exists in this terminal at the selected airport' });
+      }
+      if (err.code === '23514') {
+        return res.status(400).json({ error: 'Invalid facility field value' });
+      }
+      if (err.code === '23P01') {
+        return res.status(409).json({ error: 'Facility conflicts with existing data' });
+      }
+      if (err.code === '23503') {
+        return res.status(400).json({ error: 'Airport not found' });
+      }
       console.error('update facility error:', err.message);
       res.status(500).json({ error: 'Could not update facility' });
     }

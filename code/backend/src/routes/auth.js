@@ -10,6 +10,37 @@ import { validate } from '../middleware/validate.js';
 
 export const authRouter = Router();
 
+const registerSchema = z.object({
+  name: z
+    .string({ required_error: 'name is required' })
+    .trim()
+    .min(2, 'name must be at least 2 characters')
+    .max(100, 'name must be at most 100 characters'),
+  email: z
+    .string({ required_error: 'email is required' })
+    .trim()
+    .email('Valid email is required')
+    .max(255, 'email must be at most 255 characters')
+    .transform((val) => val.toLowerCase()),
+  password: z
+    .string({ required_error: 'password is required' })
+    .min(8, 'password must be at least 8 characters')
+    .max(128, 'password must be at most 128 characters'),
+});
+
+const loginSchema = z.object({
+  email: z
+    .string({ required_error: 'email is required' })
+    .trim()
+    .email('Valid email is required')
+    .max(255, 'email must be at most 255 characters')
+    .transform((val) => val.toLowerCase()),
+  password: z
+    .string({ required_error: 'password is required' })
+    .min(1, 'password is required')
+    .max(128, 'password must be at most 128 characters'),
+});
+
 // POST /auth/register
 // Public self-registration. Deliberately restricted to 'passenger' —
 // staff roles (ground_crew, security, medical, ops_manager, admin) are
@@ -18,18 +49,11 @@ export const authRouter = Router();
 // user + employee record together. This is a real access-control
 // decision worth a line in the report: "who can grant themselves a
 // privileged role" is exactly the kind of thing a grader will probe.
-authRouter.post('/register', async (req, res) => {
+authRouter.post('/register', validate({ body: registerSchema }), async (req, res) => {
   const { name, email, password } = req.body;
 
-  if (!name || !email || !password) {
-    return res.status(400).json({ error: 'name, email and password are required' });
-  }
-  if (password.length < 8) {
-    return res.status(400).json({ error: 'password must be at least 8 characters' });
-  }
-
   try {
-    const existing = await pool.query('SELECT id FROM "user" WHERE email = $1', [email]);
+    const existing = await pool.query('SELECT id FROM "user" WHERE LOWER(BTRIM(email)) = LOWER($1)', [email]);
     if (existing.rows.length > 0) {
       return res.status(409).json({ error: 'An account with that email already exists' });
     }
@@ -46,20 +70,29 @@ authRouter.post('/register', async (req, res) => {
     const token = signToken(user);
     res.status(201).json({ user, token });
   } catch (err) {
+    if (err.code === '23505') {
+      return res.status(409).json({ error: 'An account with that email already exists' });
+    }
+    if (err.code === '23514') {
+      return res.status(400).json({ error: 'Invalid registration data' });
+    }
+    if (err.code === '23P01') {
+      return res.status(409).json({ error: 'Registration conflicts with existing data' });
+    }
+    if (err.code === '23503') {
+      return res.status(400).json({ error: 'Invalid reference in registration' });
+    }
     console.error('register error:', err.message);
     res.status(500).json({ error: 'Could not create account' });
   }
 });
 
 // POST /auth/login
-authRouter.post('/login', async (req, res) => {
+authRouter.post('/login', validate({ body: loginSchema }), async (req, res) => {
   const { email, password } = req.body;
-  if (!email || !password) {
-    return res.status(400).json({ error: 'email and password are required' });
-  }
 
   try {
-    const { rows } = await pool.query('SELECT * FROM "user" WHERE email = $1', [email]);
+    const { rows } = await pool.query('SELECT * FROM "user" WHERE LOWER(BTRIM(email)) = LOWER($1)', [email]);
     const user = rows[0];
 
     // Same error for "no such user" and "wrong password" — don't leak
