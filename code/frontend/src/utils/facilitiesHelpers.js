@@ -115,6 +115,18 @@ export function validateFacilityForm(formData) {
     errors.location_gate_proximity = 'Gate proximity cannot exceed 80 characters';
   }
 
+  // description (optional, max 300 chars)
+  const description = (formData.description || '').trim();
+  if (description.length > 300) {
+    errors.description = 'Description cannot exceed 300 characters';
+  }
+
+  // opening_hours (optional, max 80 chars)
+  const openingHours = (formData.opening_hours || '').trim();
+  if (openingHours.length > 80) {
+    errors.opening_hours = 'Opening hours cannot exceed 80 characters';
+  }
+
   // status
   if (formData.status && !FACILITY_STATUSES.includes(formData.status)) {
     errors.status = "Status must be 'open' or 'closed'";

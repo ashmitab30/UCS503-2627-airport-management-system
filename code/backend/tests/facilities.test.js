@@ -305,6 +305,8 @@ describe('Task 16a: Facilities Directory Integration Tests', () => {
           location_terminal: 'Terminal 3',
           location_gate_proximity: 'Near Gate 19',
           status: 'open',
+          description: '  Quiet charging area with USB-C ports.  ',
+          opening_hours: '  24 Hours  ',
         }),
       });
       expect(res.status).toBe(201);
@@ -312,6 +314,62 @@ describe('Task 16a: Facilities Directory Integration Tests', () => {
       expect(data.facility.id).toBeDefined();
       expect(data.facility.name).toBe('Ops Charging Lounge');
       expect(data.facility.type).toBe('charging_station');
+      expect(data.facility.description).toBe('Quiet charging area with USB-C ports.');
+      expect(data.facility.opening_hours).toBe('24 Hours');
+      createdFacilityIds.push(data.facility.id);
+    });
+
+    it('rejects description exceeding 300 characters and opening_hours exceeding 80 characters (400)', async () => {
+      const longDescRes = await fetch(`${baseUrl}/facilities`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          airport_id: testAirportId,
+          name: 'Too Long Desc Place',
+          type: 'lounge',
+          description: 'D'.repeat(301),
+        }),
+      });
+      expect(longDescRes.status).toBe(400);
+
+      const longHoursRes = await fetch(`${baseUrl}/facilities`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          airport_id: testAirportId,
+          name: 'Too Long Hours Place',
+          type: 'lounge',
+          opening_hours: 'H'.repeat(81),
+        }),
+      });
+      expect(longHoursRes.status).toBe(400);
+    });
+
+    it('stores empty or whitespace-only description and opening_hours as null', async () => {
+      const res = await fetch(`${baseUrl}/facilities`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          airport_id: testAirportId,
+          name: 'Empty Optional Fields Place',
+          type: 'shop',
+          description: '   ',
+          opening_hours: '',
+        }),
+      });
+      expect(res.status).toBe(201);
+      const data = await res.json();
+      expect(data.facility.description).toBeNull();
+      expect(data.facility.opening_hours).toBeNull();
       createdFacilityIds.push(data.facility.id);
     });
   });
@@ -353,12 +411,66 @@ describe('Task 16a: Facilities Directory Integration Tests', () => {
         body: JSON.stringify({
           name: 'Alpha VIP Lounge Express',
           location_gate_proximity: 'Gate 4 Concourse',
+          description: 'Comfortable seating and Wi-Fi.',
+          opening_hours: '06:00 - 23:00',
         }),
       });
       expect(res.status).toBe(200);
       const data = await res.json();
       expect(data.facility.name).toBe('Alpha VIP Lounge Express');
       expect(data.facility.location_gate_proximity).toBe('Gate 4 Concourse');
+      expect(data.facility.description).toBe('Comfortable seating and Wi-Fi.');
+      expect(data.facility.opening_hours).toBe('06:00 - 23:00');
+    });
+
+    it('clears description and opening_hours to null on PATCH when empty or null and returns them on GET/status', async () => {
+      const targetId = createdFacilityIds[0];
+      const clearRes = await fetch(`${baseUrl}/facilities/${targetId}`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          description: '',
+          opening_hours: null,
+        }),
+      });
+      expect(clearRes.status).toBe(200);
+      const cleared = await clearRes.json();
+      expect(cleared.facility.description).toBeNull();
+      expect(cleared.facility.opening_hours).toBeNull();
+
+      const getRes = await fetch(`${baseUrl}/facilities/${targetId}`, {
+        headers: { Authorization: `Bearer ${passengerToken}` },
+      });
+      expect(getRes.status).toBe(200);
+      const fetched = await getRes.json();
+      expect(fetched.facility).toHaveProperty('description', null);
+      expect(fetched.facility).toHaveProperty('opening_hours', null);
+    });
+
+    it('rejects description > 300 chars and opening_hours > 80 chars on PATCH (400)', async () => {
+      const targetId = createdFacilityIds[0];
+      const badDesc = await fetch(`${baseUrl}/facilities/${targetId}`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ description: 'D'.repeat(301) }),
+      });
+      expect(badDesc.status).toBe(400);
+
+      const badHours = await fetch(`${baseUrl}/facilities/${targetId}`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ opening_hours: 'H'.repeat(81) }),
+      });
+      expect(badHours.status).toBe(400);
     });
   });
 

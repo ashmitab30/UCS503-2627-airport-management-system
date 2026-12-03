@@ -84,6 +84,19 @@ describe('Task 16a: Facilities Form Validation', () => {
     expect(res.isValid).toBe(false);
     expect(res.errors.status).toContain("must be 'open' or 'closed'");
   });
+
+  it('validates description (max 300) and opening_hours (max 80) as optional fields', () => {
+    expect(validateFacilityForm({ ...validBase, description: '', opening_hours: '' }).isValid).toBe(true);
+    expect(validateFacilityForm({ ...validBase, description: 'D'.repeat(300), opening_hours: 'H'.repeat(80) }).isValid).toBe(true);
+
+    const longDesc = validateFacilityForm({ ...validBase, description: 'D'.repeat(301) });
+    expect(longDesc.isValid).toBe(false);
+    expect(longDesc.errors.description).toContain('cannot exceed 300');
+
+    const longHours = validateFacilityForm({ ...validBase, opening_hours: 'H'.repeat(81) });
+    expect(longHours.isValid).toBe(false);
+    expect(longHours.errors.opening_hours).toContain('cannot exceed 80');
+  });
 });
 
 describe('Task 16a: Facilities Filter & Grouping Helpers', () => {

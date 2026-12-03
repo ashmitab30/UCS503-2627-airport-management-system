@@ -398,19 +398,19 @@ export default function Facilities() {
                   </div>
 
                   {/* Description (only if real data exists) */}
-                  {facility.description && (
+                  {facility.description?.trim() && (
                     <p className="text-[12px] leading-[16px] text-on-surface-variant line-clamp-2 m-0">
-                      {facility.description}
+                      {facility.description.trim()}
                     </p>
                   )}
 
-                  {/* Hours Footer (only if real data exists) */}
-                  {facility.hours && (
+                  {/* Opening Hours Footer (only if real data exists) */}
+                  {facility.opening_hours?.trim() && (
                     <div className="pt-3 mt-1 border-0 border-t border-solid border-outline-variant flex items-center gap-1.5 text-[12px] leading-[16px] text-on-surface-variant">
-                      <span className="material-symbols-outlined text-[16px] shrink-0">
+                      <span className="material-symbols-outlined text-[16px] shrink-0" aria-hidden="true">
                         schedule
                       </span>
-                      <span>{facility.hours}</span>
+                      <span>{facility.opening_hours.trim()}</span>
                     </div>
                   )}
                 </article>
