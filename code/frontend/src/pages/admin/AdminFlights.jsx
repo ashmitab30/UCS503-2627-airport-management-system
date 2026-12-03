@@ -15,8 +15,10 @@ export default function AdminFlights() {
   useEffect(() => {
     apiFetch('/airports').then((d) => setAirports(d.airports)).catch(() => {});
     apiFetch('/aircraft-types').then((d) => setAircraftTypes(d.aircraft_types)).catch(() => {});
-    apiFetch('/gates').then((d) => setGates(d.gates)).catch(() => {});
-  }, []);
+    if (token) {
+      apiFetch('/gates', { token }).then((d) => setGates(d.gates)).catch(() => {});
+    }
+  }, [token]);
 
   return (
     <div>

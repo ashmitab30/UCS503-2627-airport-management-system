@@ -1,17 +1,33 @@
-import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
+import { SESSION_EXPIRED_KEY, SESSION_EXPIRED_MESSAGE } from '../api/client.js';
 import { styles } from '../styles.js';
 import { getRoleDashboardPath } from '../utils/navigation.js';
 
 export default function Login() {
   const { login } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState(null);
+  const [sessionNotice, setSessionNotice] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    try {
+      const stored = window.sessionStorage?.getItem(SESSION_EXPIRED_KEY);
+      const params = new URLSearchParams(location.search);
+      if (stored || params.get('expired') === '1') {
+        setSessionNotice(stored || SESSION_EXPIRED_MESSAGE);
+        window.sessionStorage?.removeItem(SESSION_EXPIRED_KEY);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [location.search]);
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -118,6 +134,12 @@ export default function Login() {
 
         <h2 style={styles.authHeading}>Welcome back</h2>
         <p style={styles.authSubheading}>Enter your credentials to access your dispatch dashboard.</p>
+
+        {sessionNotice && (
+          <p role="alert" style={{ ...styles.error, marginBottom: '1rem' }}>
+            {sessionNotice}
+          </p>
+        )}
 
         <form style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }} onSubmit={handleSubmit}>
           <div>

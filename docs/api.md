@@ -48,11 +48,11 @@ Generated from the Express route modules in `code/backend/src/routes/` and Socke
 |---|---|---|---|
 | `GET` | `/flights` | Public | List flights with optional status, origin, destination, pagination |
 | `GET` | `/flights/:id` | Authenticated (`ALL_ROLES`) | Get single flight details (staff see extra operational fields) |
-| `POST` | `/flights` | `ADMIN_OPS_ROLES` | Create flight and pre-generate seats + turnaround checklist |
-| `PATCH` | `/flights/:id` | `ADMIN_OPS_ROLES` | Update flight metadata (e.g. `tail_number`) |
-| `PATCH` | `/flights/:id/gate` | `ADMIN_OPS_ROLES` | Reassign flight gate with advisory lock & size/conflict checks |
+| `POST` | `/flights` | `ADMIN_OPS_ROLES` | Create flight (`scheduled_departure` must be in future, `scheduled_arrival > scheduled_departure`, `origin_id != dest_id`, no overlapping `tail_number` on scheduled times); returns `400` or `409` on violation |
+| `PATCH` | `/flights/:id` | `ADMIN_OPS_ROLES` | Update flight metadata (`tail_number` 2–20 chars, normalized uppercase; `409` if overlapping scheduled times) |
+| `PATCH` | `/flights/:id/gate` | `ADMIN_OPS_ROLES` | Reassign flight gate (`409` if gate not `available`, incompatible size, occupied, or flight `cancelled`/departed) |
 | `PATCH` | `/flights/:id/status` | `ADMIN_OPS_ROLES` | Transition flight status; cancellation cascades to gate/resources/bookings |
-| `POST` | `/flights/:id/delay` | `ADMIN_OPS_ROLES` | Log IATA delay and cascade bleedthrough to downstream flights |
+| `POST` | `/flights/:id/delay` | `ADMIN_OPS_ROLES` | Log IATA delay (`delay_minutes` 1–1440; `400` if out of range) and cascade bleedthrough to downstream flights |
 | `GET` | `/flights/:id/delays` | `STAFF_ROLES` | List delay audit log for a flight |
 | `GET` | `/flights/:id/boarding-queue` | `ground_crew`, `ops_manager`, `admin` | Get priority-ordered boarding queue (Group 1 then Group 2) |
 | `GET` | `/tracking/:flightId` | Authenticated (`ALL_ROLES`) | Get live flight status, gate, and estimated/actual timestamps |
@@ -61,7 +61,7 @@ Generated from the Express route modules in `code/backend/src/routes/` and Socke
 | Method | Path | Roles Allowed | Purpose |
 |---|---|---|---|
 | `GET` | `/turnaround` | `STAFF_ROLES` | List turnaround checklist items (filter by `flight_id` or `active`) |
-| `PATCH` | `/turnaround/:id/status` | `ground_crew`, `ops_manager`, `admin` | Update turnaround step status and record server timestamps/duration |
+| `PATCH` | `/turnaround/:id/status` | `ground_crew`, `ops_manager`, `admin` | Update turnaround step status (`400` if `actual_duration_minutes` not 1–1440, `409` if flight `cancelled`) |
 | `GET` | `/resources` | `STAFF_ROLES` | List airport ground resources |
 | `POST` | `/resources` | `ADMIN_OPS_ROLES` | Create a ground resource |
 | `PATCH` | `/resources/:id/status` | `ADMIN_OPS_ROLES` | Update resource status |

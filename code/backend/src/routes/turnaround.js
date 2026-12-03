@@ -21,17 +21,34 @@ turnaroundRouter.patch('/:id/status', authenticate, requireRole('ground_crew', '
     return res.status(400).json({ error: `status must be one of: ${VALID_STATUSES.join(', ')}` });
   }
 
+  let parsedDuration = null;
+  if (actual_duration_minutes !== undefined && actual_duration_minutes !== null && actual_duration_minutes !== '') {
+    parsedDuration = Number(actual_duration_minutes);
+    if (!Number.isInteger(parsedDuration) || parsedDuration <= 0 || parsedDuration > 1440) {
+      return res.status(400).json({ error: 'actual_duration_minutes must be an integer between 1 and 1440' });
+    }
+  }
+
   try {
-    const existing = await pool.query('SELECT * FROM turnaround_checklist WHERE id = $1', [req.params.id]);
+    const existing = await pool.query(
+      `SELECT t.*, f.status AS flight_status
+       FROM turnaround_checklist t
+       JOIN flight f ON f.id = t.flight_id
+       WHERE t.id = $1`,
+      [req.params.id]
+    );
     if (existing.rows.length === 0) return res.status(404).json({ error: 'Checklist step not found' });
+    if (existing.rows[0].flight_status === 'cancelled') {
+      return res.status(409).json({ error: 'Cannot update turnaround checklist for a cancelled flight' });
+    }
 
     const stepId = parseInt(req.params.id, 10);
     let updatedStep = await updateTurnaroundStepTiming(stepId, status);
 
     const resolvedTeam = assigned_team ?? existing.rows[0].assigned_team;
-    if (resolvedTeam !== existing.rows[0].assigned_team || actual_duration_minutes) {
-      const durClause = actual_duration_minutes ? `, actual_duration = ($2 || ' minutes')::interval` : '';
-      const params = actual_duration_minutes ? [resolvedTeam, actual_duration_minutes, stepId] : [resolvedTeam, stepId];
+    if (resolvedTeam !== existing.rows[0].assigned_team || parsedDuration) {
+      const durClause = parsedDuration ? `, actual_duration = ($2 || ' minutes')::interval` : '';
+      const params = parsedDuration ? [resolvedTeam, parsedDuration, stepId] : [resolvedTeam, stepId];
       const teamRes = await pool.query(
         `UPDATE turnaround_checklist
          SET assigned_team = $1 ${durClause}

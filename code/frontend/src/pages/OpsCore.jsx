@@ -32,8 +32,10 @@ export default function OpsCore({ token, isAdmin }) {
   }, [refreshKey]);
 
   useEffect(() => {
-    apiFetch('/gates').then((d) => setGates(d.gates)).catch(() => { });
-  }, [refreshKey]);
+    if (token) {
+      apiFetch('/gates', { token }).then((d) => setGates(d.gates)).catch(() => { });
+    }
+  }, [refreshKey, token]);
 
   return (
     <>
@@ -249,6 +251,22 @@ export function FlightManager({ token, airports, aircraftTypes, gates }) {
       return;
     }
 
+    if (form.origin_id && form.dest_id && String(form.origin_id) === String(form.dest_id)) {
+      setError('Origin and destination airports must differ.');
+      return;
+    }
+
+    const depMs = new Date(form.scheduled_departure).getTime();
+    const arrMs = new Date(form.scheduled_arrival).getTime();
+    if (Number.isNaN(depMs) || depMs <= Date.now() - 60_000) {
+      setError('Scheduled departure must be in the future.');
+      return;
+    }
+    if (Number.isNaN(arrMs) || arrMs <= depMs) {
+      setError('Scheduled arrival must be after scheduled departure.');
+      return;
+    }
+
     setSubmitting(true);
     try {
       const body = {
@@ -357,12 +375,14 @@ export function FlightManager({ token, airports, aircraftTypes, gates }) {
         <DateTimePicker
           label="Scheduled departure"
           value={form.scheduled_departure}
+          minDate={new Date().toISOString().slice(0, 10)}
           onChange={(val) => setForm({ ...form, scheduled_departure: val })}
           required
         />
         <DateTimePicker
           label="Scheduled arrival"
           value={form.scheduled_arrival}
+          minDate={form.scheduled_departure ? form.scheduled_departure.slice(0, 10) : new Date().toISOString().slice(0, 10)}
           onChange={(val) => setForm({ ...form, scheduled_arrival: val })}
           required
         />
@@ -391,7 +411,9 @@ export function FlightManager({ token, airports, aircraftTypes, gates }) {
               onChange={(e) => setForm({ ...form, gate_id: e.target.value })} required={!autoAssign}>
               <option value="" disabled>Select</option>
               {gatesForOrigin.map((g) => (
-                <option key={g.id} value={g.id}>{g.code} ({g.size_class}, {g.status})</option>
+                <option key={g.id} value={g.id} disabled={g.status !== 'available'}>
+                  {g.code} ({g.size_class}, {g.status})
+                </option>
               ))}
             </select>
           </label>

@@ -113,4 +113,59 @@ describe('AdminGates Terminal field and column', () => {
       });
     });
   });
+
+  it('passes admin token to GET /gates on load and refreshes gates list after creating a gate', async () => {
+    const gatesStore = [];
+    apiFetch.mockImplementation((path, opts) => {
+      if (path === '/airports') {
+        return Promise.resolve({ airports: [{ id: 1, code: 'DEL', name: 'Delhi', city: 'Delhi' }] });
+      }
+      if (path === '/aircraft-types') {
+        return Promise.resolve({ aircraft_types: [] });
+      }
+      if (path === '/gates' && opts?.method === 'POST') {
+        const created = {
+          id: 99,
+          airport_id: opts.body.airport_id,
+          code: opts.body.code,
+          size_class: opts.body.size_class,
+          status: 'available',
+          terminal: opts.body.terminal ?? null,
+        };
+        gatesStore.push(created);
+        return Promise.resolve({ gate: created });
+      }
+      if (path === '/gates') {
+        if (!opts?.token) {
+          const err = new Error('Authentication required');
+          err.status = 401;
+          return Promise.reject(err);
+        }
+        return Promise.resolve({ gates: [...gatesStore] });
+      }
+      return Promise.resolve({});
+    });
+
+    render(
+      <MemoryRouter>
+        <AdminGates />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(apiFetch).toHaveBeenCalledWith('/gates', { token: 'mock-admin-token' });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole('option', { name: 'DEL' })).toBeDefined();
+    });
+
+    fireEvent.change(screen.getByLabelText('Airport'), { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText('Code'), { target: { value: 'Z9' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add gate' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Z9')).toBeDefined();
+    });
+  });
 });

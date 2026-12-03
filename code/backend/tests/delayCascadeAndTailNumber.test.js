@@ -112,13 +112,13 @@ describe('Delay cascade by tail_number rotation and gate conflict', () => {
       tailNumber: 'VT-P301',
     });
 
-    // Same tail, departs from B 30m after f1 arrives -> should cascade
+    // Same tail, departs from B 10m after f1 arrives -> should cascade
     const fSameTail = await createFlight({
       suffix: '1B',
       originId: airportB,
       destId: airportC,
-      depTime: new Date(inArr.getTime() + 30 * 60_000),
-      arrTime: new Date(inArr.getTime() + 150 * 60_000),
+      depTime: new Date(inArr.getTime() + 10 * 60_000),
+      arrTime: new Date(inArr.getTime() + 50 * 60_000),
       tailNumber: 'VT-P301',
     });
 
@@ -132,13 +132,13 @@ describe('Delay cascade by tail_number rotation and gate conflict', () => {
       tailNumber: 'VT-P399',
     });
 
-    // Same tail, but origin is A instead of B (mismatch) -> should NOT cascade
+    // Same tail, non-overlapping later leg, but origin is A instead of B (mismatch) -> should NOT cascade
     const fWrongOrigin = await createFlight({
       suffix: '1D',
       originId: airportA,
       destId: airportC,
-      depTime: new Date(inArr.getTime() + 30 * 60_000),
-      arrTime: new Date(inArr.getTime() + 150 * 60_000),
+      depTime: new Date(inArr.getTime() + 55 * 60_000),
+      arrTime: new Date(inArr.getTime() + 115 * 60_000),
       tailNumber: 'VT-P301',
     });
 

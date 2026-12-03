@@ -474,7 +474,7 @@ export async function runSeed({ endPool = true, force = false } = {}) {
     destId: hyd,
     scheduledDeparture: new Date(now.getTime() + 7 * 3600_000).toISOString(),
     scheduledArrival: new Date(now.getTime() + 8.5 * 3600_000).toISOString(),
-    gateId: gateBomC1,
+    gateId: gateBomC2,
     basePriceCents: 380000,
     sizeClass: 'small',
   });
@@ -2308,10 +2308,11 @@ export async function runSeed({ endPool = true, force = false } = {}) {
   }
 
   // Deterministic historical missed connections (2 in current 14-day window, 1 in previous 14-day window)
+  // Pair older day (inbound) -> newer day (outbound) so outbound scheduled_departure > inbound scheduled_arrival
   const missedPairs = [
-    [histFlightIds[1], histFlightIds[2]],   // days 2-3 (within current 14d)
-    [histFlightIds[8], histFlightIds[9]],   // days 9-10 (within current 14d)
-    [histFlightIds[18], histFlightIds[19]], // days 19-20 (within previous 14d)
+    [histFlightIds[2], histFlightIds[1]],   // days 3->2 (within current 14d)
+    [histFlightIds[9], histFlightIds[8]],   // days 10->9 (within current 14d)
+    [histFlightIds[19], histFlightIds[18]], // days 20->19 (within previous 14d)
   ];
   for (const [inId, outId] of missedPairs) {
     if (inId && outId && inId !== outId) {
@@ -2323,6 +2324,7 @@ export async function runSeed({ endPool = true, force = false } = {}) {
   const nextHourStart = new Date(now);
   nextHourStart.setUTCMinutes(0, 0, 0);
   const busyBaseMs = nextHourStart.getTime() + 3600_000;
+  await pool.query("UPDATE flight SET tail_number = NULL WHERE flight_number IN ('AI-990','AI-991','AI-992','AI-993','AI-994')");
   await upsertSampleFlight({
     flightNumber: 'AI-990',
     aircraftTypeId: a320,
@@ -2338,15 +2340,18 @@ export async function runSeed({ endPool = true, force = false } = {}) {
     estimatedArrival: new Date(busyBaseMs + 15 * 60_000).toISOString(),
     tailNumber: 'VT-ANL',
   });
+  const busyGates = [gateDelA2, gateDelA3, gateDelB1, gateDelA2];
+  const busyOffsetsMin = [10, 20, 30, 110];
   for (let i = 1; i <= 4; i += 1) {
+    const depOffset = busyOffsetsMin[i - 1];
     await upsertSampleFlight({
       flightNumber: `AI-99${i}`,
       aircraftTypeId: a320,
       originId: del,
       destId: i % 2 === 0 ? blr : bom,
-      scheduledDeparture: new Date(busyBaseMs + i * 10 * 60_000).toISOString(),
-      scheduledArrival: new Date(busyBaseMs + (120 + i * 10) * 60_000).toISOString(),
-      gateId: i <= 2 ? gateDelA1 : gateDelA2,
+      scheduledDeparture: new Date(busyBaseMs + depOffset * 60_000).toISOString(),
+      scheduledArrival: new Date(busyBaseMs + (120 + depOffset) * 60_000).toISOString(),
+      gateId: busyGates[i - 1],
       basePriceCents: 620000,
       sizeClass: 'medium',
       status: 'scheduled',

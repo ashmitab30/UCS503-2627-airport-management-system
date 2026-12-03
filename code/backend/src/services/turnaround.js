@@ -30,6 +30,7 @@ export async function initTurnaroundChecklist(flightId, aircraftSizeClass, dbCli
     return dbClient.query(
       `INSERT INTO turnaround_checklist (flight_id, step, status, est_duration)
        VALUES ($1, $2, 'pending', ($3 || ' minutes')::interval)
+       ON CONFLICT (flight_id, step) DO UPDATE SET est_duration = EXCLUDED.est_duration
        RETURNING id, flight_id, step, status, est_duration`,
       [flightId, step, estMinutes]
     );

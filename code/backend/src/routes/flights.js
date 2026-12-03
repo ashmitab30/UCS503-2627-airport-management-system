@@ -21,8 +21,19 @@ const getIo = (req) => req?.app?.get?.('io');
 
 export const flightsRouter = Router();
 
+const tailNumberSchema = z.preprocess(
+  (val) => (typeof val === 'string' && val.trim() === '' ? null : val),
+  z
+    .string()
+    .trim()
+    .min(2, 'tail_number must be at least 2 characters')
+    .max(20, 'tail_number cannot exceed 20 characters')
+    .nullable()
+    .optional()
+);
+
 const createFlightSchema = z.object({
-  flight_number: z.string().min(2).max(10),
+  flight_number: z.string().trim().min(2).max(10),
   aircraft_type_id: z.number().int().positive(),
   origin_id: z.number().int().positive(),
   dest_id: z.number().int().positive(),
@@ -30,14 +41,24 @@ const createFlightSchema = z.object({
   scheduled_arrival: z.string().datetime({ offset: true }).or(z.string().min(1)),
   gate_id: z.number().int().positive().optional().nullable(),
   base_price_cents: z.number().int().positive().max(50000000).optional().default(500000),
-  tail_number: z.string().trim().max(20).optional().nullable(),
+  tail_number: tailNumberSchema,
 }).refine(
   (data) => data.origin_id !== data.dest_id,
   { message: 'origin_id and dest_id must differ', path: ['dest_id'] }
 ).refine(
+  (data) => {
+    const dep = new Date(data.scheduled_departure).getTime();
+    return !Number.isNaN(dep) && dep > Date.now() - 60_000;
+  },
+  { message: 'scheduled_departure must be in the future', path: ['scheduled_departure'] }
+).refine(
   (data) => new Date(data.scheduled_departure) < new Date(data.scheduled_arrival),
   { message: 'scheduled_arrival must be after scheduled_departure', path: ['scheduled_arrival'] }
 );
+
+const updateFlightSchema = z.object({
+  tail_number: tailNumberSchema,
+});
 
 // POST /flights — admin, ops_manager. Race-safe via pg_advisory_xact_lock on gate.
 // Generates seats inside the flight-creation transaction.
@@ -142,6 +163,26 @@ flightsRouter.post(
         }
       }
 
+      const normalizedTail = tail_number ? String(tail_number).trim().toUpperCase() : null;
+      if (normalizedTail) {
+        const tailConflict = await client.query(
+          `SELECT id, flight_number, scheduled_departure, scheduled_arrival
+           FROM flight
+           WHERE tail_number IS NOT NULL
+             AND UPPER(BTRIM(tail_number)) = $1
+             AND status <> 'cancelled'
+             AND tstzrange(scheduled_departure, scheduled_arrival) && tstzrange($2::timestamptz, $3::timestamptz)`,
+          [normalizedTail, scheduled_departure, scheduled_arrival]
+        );
+        if (tailConflict.rows.length > 0) {
+          await client.query('ROLLBACK');
+          return res.status(409).json({
+            error: `Aircraft ${normalizedTail} is already scheduled on overlapping flight ${tailConflict.rows[0].flight_number}`,
+            conflicts: tailConflict.rows,
+          });
+        }
+      }
+
       const { rows } = await client.query(
         `INSERT INTO flight (flight_number, aircraft_type_id, origin_id, dest_id,
                               scheduled_departure, scheduled_arrival, gate_id, status, base_price_cents, tail_number)
@@ -157,7 +198,7 @@ flightsRouter.post(
           scheduled_arrival,
           resolvedGateId,
           base_price_cents || 500000,
-          tail_number ? String(tail_number).trim() : null,
+          normalizedTail,
         ]
       );
       const flight = rows[0];
@@ -177,6 +218,9 @@ flightsRouter.post(
       res.status(201).json({ flight, gate_auto_assigned: !gate_id, turnaround_checklist: checklist });
     } catch (err) {
       await client.query('ROLLBACK');
+      if (err.code === '23P01') {
+        return res.status(409).json({ error: 'Aircraft tail_number is already scheduled for an overlapping flight' });
+      }
       console.error('create flight error:', err.message);
       res.status(500).json({ error: 'Could not create flight' });
     } finally {
@@ -310,19 +354,52 @@ flightsRouter.patch(
   '/:id',
   authenticate,
   requireRole(...ADMIN_OPS_ROLES),
+  validate({ body: updateFlightSchema }),
   async (req, res) => {
     const flightId = parseInt(req.params.id, 10);
     if (isNaN(flightId)) return res.status(400).json({ error: 'Invalid flight ID' });
 
     const { tail_number } = req.body;
+    const normalizedTail = tail_number !== undefined && tail_number !== null
+      ? String(tail_number).trim().toUpperCase()
+      : null;
+
     try {
+      const existingRes = await pool.query(
+        'SELECT id, status, scheduled_departure, scheduled_arrival FROM flight WHERE id = $1',
+        [flightId]
+      );
+      if (existingRes.rows.length === 0) return res.status(404).json({ error: 'Flight not found' });
+      const existing = existingRes.rows[0];
+
+      if (normalizedTail && existing.status !== 'cancelled') {
+        const tailConflict = await pool.query(
+          `SELECT id, flight_number
+           FROM flight
+           WHERE id <> $1
+             AND tail_number IS NOT NULL
+             AND UPPER(BTRIM(tail_number)) = $2
+             AND status <> 'cancelled'
+             AND tstzrange(scheduled_departure, scheduled_arrival) && tstzrange($3::timestamptz, $4::timestamptz)`,
+          [flightId, normalizedTail, existing.scheduled_departure, existing.scheduled_arrival]
+        );
+        if (tailConflict.rows.length > 0) {
+          return res.status(409).json({
+            error: `Aircraft ${normalizedTail} is already scheduled on overlapping flight ${tailConflict.rows[0].flight_number}`,
+            conflicts: tailConflict.rows,
+          });
+        }
+      }
+
       const { rows } = await pool.query(
         'UPDATE flight SET tail_number = $1 WHERE id = $2 RETURNING *',
-        [tail_number !== undefined ? (tail_number ? String(tail_number).trim() : null) : null, flightId]
+        [normalizedTail, flightId]
       );
-      if (rows.length === 0) return res.status(404).json({ error: 'Flight not found' });
       res.json({ flight: rows[0] });
     } catch (err) {
+      if (err.code === '23P01') {
+        return res.status(409).json({ error: 'Aircraft tail_number is already scheduled for an overlapping flight' });
+      }
       console.error('update flight error:', err.message);
       res.status(500).json({ error: 'Could not update flight' });
     }
@@ -352,7 +429,7 @@ flightsRouter.patch(
       ]);
 
       const flightResult = await client.query(
-        `SELECT f.id, f.origin_id, f.scheduled_departure, at.size_class
+        `SELECT f.id, f.origin_id, f.scheduled_departure, f.status, at.size_class
          FROM flight f JOIN aircraft_type at ON at.id = f.aircraft_type_id
          WHERE f.id = $1`,
         [flightId]
@@ -362,9 +439,13 @@ flightsRouter.patch(
         return res.status(404).json({ error: 'Flight not found' });
       }
       const flight = flightResult.rows[0];
+      if (['cancelled', 'departed', 'in_air', 'landed'].includes(flight.status)) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ error: `Cannot reassign gate for a ${flight.status} flight` });
+      }
 
       const gateResult = await client.query(
-        'SELECT id, airport_id, size_class, status FROM gate WHERE id = $1',
+        'SELECT id, airport_id, size_class, status, code FROM gate WHERE id = $1',
         [gateId]
       );
       if (gateResult.rows.length === 0) {
@@ -376,6 +457,10 @@ flightsRouter.patch(
       if (gate.airport_id !== flight.origin_id) {
         await client.query('ROLLBACK');
         return res.status(400).json({ error: "gate_id does not belong to this flight's origin airport" });
+      }
+      if (['maintenance', 'locked'].includes(gate.status)) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ error: `Gate is currently ${gate.status}` });
       }
       if (!gateCanHost(flight.size_class, gate.size_class)) {
         await client.query('ROLLBACK');
@@ -567,9 +652,13 @@ flightsRouter.patch(
 );
 
 const delayFlightSchema = z.object({
-  delay_minutes: z.number().int().positive('delay_minutes must be a positive integer'),
+  delay_minutes: z
+    .number()
+    .int('delay_minutes must be a whole number')
+    .positive('delay_minutes must be a positive integer')
+    .max(1440, 'delay_minutes cannot exceed 1440 (24 hours)'),
   reason_code: z.enum(['WX', 'TECH', 'ATC', 'LATE_INBOUND', 'GROUND', 'SEC', 'CREW']),
-  notes: z.string().optional(),
+  notes: z.string().max(500).optional(),
 });
 
 // POST /flights/:id/delay — admin, ops_manager. Logs flight delay and triggers cascade.
