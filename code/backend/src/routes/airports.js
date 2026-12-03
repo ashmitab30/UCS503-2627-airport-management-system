@@ -15,6 +15,26 @@ const updateMctSchema = z.object({
     .max(240, 'min_connection_minutes must be at most 240'),
 });
 
+const createAirportSchema = z.object({
+  name: z.string().trim().min(1, 'name is required').max(120, 'name must be at most 120 characters'),
+  code: z
+    .string()
+    .trim()
+    .transform((c) => c.toUpperCase())
+    .refine((c) => /^[A-Z]{3}$/.test(c), {
+      message: 'Airport code must be a 3-letter IATA code (A-Z)',
+    }),
+  timezone: z.string().trim().min(1).max(60).optional().default('UTC'),
+  city: z.string().trim().max(100).optional().nullable(),
+  min_connection_minutes: z.coerce
+    .number({ invalid_type_error: 'min_connection_minutes must be an integer between 15 and 240' })
+    .int('min_connection_minutes must be an integer between 15 and 240')
+    .min(15, 'min_connection_minutes must be at least 15')
+    .max(240, 'min_connection_minutes must be at most 240')
+    .optional()
+    .default(45),
+});
+
 // GET /airports — public. Needed by every dropdown in the frontend
 // (flight creation, gate creation, resource creation, etc.).
 airportsRouter.get('/', async (req, res) => {
@@ -79,6 +99,15 @@ airportsRouter.patch(
         reevaluated_connections_count: reevaluated.length,
       });
     } catch (err) {
+      if (err.code === '23514') {
+        return res.status(400).json({ error: 'min_connection_minutes must be between 15 and 240' });
+      }
+      if (err.code === '23505' || err.code === '23P01') {
+        return res.status(409).json({ error: 'Airport MCT update conflicts with existing data' });
+      }
+      if (err.code === '23503') {
+        return res.status(404).json({ error: 'Airport not found' });
+      }
       console.error('update airport mct error:', err.message);
       res.status(500).json({ error: 'Could not update airport MCT' });
     }
@@ -86,21 +115,28 @@ airportsRouter.patch(
 );
 
 // POST /airports — admin only. Reference data, rarely changes.
-airportsRouter.post('/', authenticate, requireRole('admin'), async (req, res) => {
-  const { name, code, timezone } = req.body;
-  if (!name || !code) {
-    return res.status(400).json({ error: 'name and code are required' });
-  }
+airportsRouter.post('/', authenticate, requireRole('admin'), validate({ body: createAirportSchema }), async (req, res) => {
+  const { name, code, timezone, city, min_connection_minutes } = req.body;
   try {
     const { rows } = await pool.query(
-      `INSERT INTO airport (name, code, timezone) VALUES ($1, $2, $3)
-       RETURNING id, name, code, timezone`,
-      [name, code.toUpperCase(), timezone || 'UTC']
+      `INSERT INTO airport (name, code, timezone, city, min_connection_minutes)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id, name, code, timezone, city, min_connection_minutes`,
+      [name, code, timezone || 'UTC', city || null, min_connection_minutes]
     );
     res.status(201).json({ airport: rows[0] });
   } catch (err) {
     if (err.code === '23505') {
       return res.status(409).json({ error: `Airport code ${code} already exists` });
+    }
+    if (err.code === '23514') {
+      return res.status(400).json({ error: 'Invalid airport code or min_connection_minutes' });
+    }
+    if (err.code === '23P01') {
+      return res.status(409).json({ error: 'Airport conflicts with existing data' });
+    }
+    if (err.code === '23503') {
+      return res.status(400).json({ error: 'Invalid airport reference' });
     }
     console.error('create airport error:', err.message);
     res.status(500).json({ error: 'Could not create airport' });

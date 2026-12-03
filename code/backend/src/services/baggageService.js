@@ -45,9 +45,13 @@ export async function registerBaggage({
   io,
   clientPool = pool,
 }) {
-  const numericWeight = parseFloat(weight);
+  const rawWeight = typeof weight === 'string' ? weight.trim() : weight;
+  const numericWeight =
+    typeof rawWeight === 'number' || (typeof rawWeight === 'string' && rawWeight !== '')
+      ? Number(rawWeight)
+      : NaN;
   if (
-    isNaN(numericWeight) ||
+    !Number.isFinite(numericWeight) ||
     numericWeight < BAGGAGE_WEIGHT_MIN ||
     numericWeight > BAGGAGE_WEIGHT_MAX
   ) {
@@ -64,7 +68,7 @@ export async function registerBaggage({
 
     // 1. Lock and retrieve booking details with flight and origin airport
     const bookingRes = await client.query(
-      `SELECT b.*, f.status AS flight_status, f.scheduled_departure, a.code AS origin_code
+      `SELECT b.*, f.status AS flight_status, f.scheduled_departure, f.estimated_departure, f.actual_departure, a.code AS origin_code
        FROM booking b
        JOIN flight f ON f.id = b.flight_id
        LEFT JOIN airport a ON a.id = f.origin_id
@@ -94,7 +98,13 @@ export async function registerBaggage({
     const flightDeparted =
       ['departed', 'in_air', 'landed', 'cancelled', 'diverted'].includes(
         booking.flight_status
-      ) || hasDeparted(booking.scheduled_departure);
+      ) ||
+      hasDeparted({
+        status: booking.flight_status,
+        scheduled_departure: booking.scheduled_departure,
+        estimated_departure: booking.estimated_departure,
+        actual_departure: booking.actual_departure,
+      });
 
     if (flightDeparted) {
       const err = new Error(
@@ -425,8 +435,9 @@ export async function listBaggage({
   limit = 20,
   client = pool,
 } = {}) {
-  const offset = (Math.max(1, parseInt(page, 10)) - 1) * Math.max(1, parseInt(limit, 10));
-  const pageLimit = Math.max(1, Math.min(100, parseInt(limit, 10)));
+  const parsedPage = Math.max(1, parseInt(page, 10) || 1);
+  const pageLimit = Math.max(1, Math.min(100, parseInt(limit, 10) || 20));
+  const offset = (parsedPage - 1) * pageLimit;
 
   const conditions = [];
   const params = [];
@@ -486,7 +497,7 @@ export async function listBaggage({
   return {
     items: dataRes.rows,
     total,
-    page: parseInt(page, 10),
+    page: parsedPage,
     limit: pageLimit,
     totalPages: Math.ceil(total / pageLimit),
   };

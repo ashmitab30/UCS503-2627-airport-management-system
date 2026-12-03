@@ -53,6 +53,28 @@ emergenciesRouter.post(
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
+
+      if (flight_id) {
+        const flightRes = await client.query('SELECT id, status FROM flight WHERE id = $1', [flight_id]);
+        if (flightRes.rows.length === 0) {
+          await client.query('ROLLBACK');
+          return res.status(404).json({ error: 'Flight not found' });
+        }
+        const flightStatus = flightRes.rows[0].status;
+        if (['cancelled', 'landed'].includes(flightStatus)) {
+          await client.query('ROLLBACK');
+          return res.status(409).json({ error: `Cannot declare emergency for a ${flightStatus} flight` });
+        }
+      }
+
+      if (gate_id) {
+        const gateRes = await client.query('SELECT id FROM gate WHERE id = $1', [gate_id]);
+        if (gateRes.rows.length === 0) {
+          await client.query('ROLLBACK');
+          return res.status(404).json({ error: 'Gate not found' });
+        }
+      }
+
       const eventResult = await client.query(
         `INSERT INTO emergency_event (type, flight_id, gate_id, declared_by, notes)
          VALUES ($1, $2, $3, $4, $5)
@@ -113,6 +135,15 @@ emergenciesRouter.post(
       res.status(201).json({ emergency: event, alertedRoles: recipientRoles });
     } catch (err) {
       await client.query('ROLLBACK');
+      if (err.code === '23503') {
+        return res.status(404).json({ error: 'Flight or gate not found' });
+      }
+      if (err.code === '23505' || err.code === '23P01') {
+        return res.status(409).json({ error: 'Emergency conflicts with existing record' });
+      }
+      if (err.code === '23514') {
+        return res.status(400).json({ error: 'Invalid emergency field value' });
+      }
       console.error('declare emergency error:', err.message);
       res.status(500).json({ error: 'Could not declare emergency' });
     } finally {

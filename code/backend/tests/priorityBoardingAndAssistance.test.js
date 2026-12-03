@@ -156,12 +156,29 @@ describe('Task 12: Priority Boarding tied to Check-In & Finishing Assistance Req
   });
 
   // Helper to create booking directly in database
+  let extraSeatSeq = 1;
   async function createTestBooking({ ref, userId, seatId, status = 'confirmed', passengerId = null }) {
+    let resolvedSeatId = seatId;
+    if (resolvedSeatId && status !== 'cancelled') {
+      const conflict = await pool.query(
+        `SELECT 1 FROM booking WHERE seat_id = $1 AND status IN ('held', 'confirmed', 'checked_in', 'boarded') LIMIT 1`,
+        [resolvedSeatId]
+      );
+      if (conflict.rows.length > 0) {
+        const origSeat = await pool.query('SELECT class FROM seat WHERE id = $1', [resolvedSeatId]);
+        const seatClass = origSeat.rows[0]?.class || 'economy';
+        const newSeat = await pool.query(
+          `INSERT INTO seat (flight_id, seat_number, class, is_booked) VALUES ($1, $2, $3, false) RETURNING id`,
+          [testFlightId, `X${extraSeatSeq++}A`, seatClass]
+        );
+        resolvedSeatId = newSeat.rows[0].id;
+      }
+    }
     const res = await pool.query(
       `INSERT INTO booking (booking_ref, user_id, flight_id, seat_id, status, price_cents, passenger_id)
        VALUES ($1, $2, $3, $4, $5, 500000, $6)
        RETURNING id, booking_ref, status, boarding_group, seat_id`,
-      [ref, userId, testFlightId, seatId, status, passengerId || passengerRecord1]
+      [ref, userId, testFlightId, resolvedSeatId, status, passengerId || passengerRecord1]
     );
     return res.rows[0];
   }

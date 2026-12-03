@@ -1,38 +1,46 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import { pool } from '../db/pool.js';
 import { hashPassword } from '../utils/password.js';
 import { sendStaffCredentialsEmail } from '../utils/mail.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
+import { validate } from '../middleware/validate.js';
 import { attachDevPassword } from '../utils/devPassword.js';
 
 export const employeesRouter = Router();
 
 const STAFF_ROLES = ['ground_crew', 'security', 'medical', 'ops_manager', 'admin'];
 
+const createEmployeeSchema = z.object({
+  name: z.string().trim().min(1, 'name is required').max(120, 'name must be at most 120 characters'),
+  email: z
+    .string()
+    .trim()
+    .email('Valid email is required')
+    .max(255, 'email must be at most 255 characters')
+    .transform((val) => val.toLowerCase()),
+  role: z.enum(STAFF_ROLES, {
+    errorMap: () => ({ message: `role must be one of: ${STAFF_ROLES.join(', ')}` }),
+  }),
+  department: z.string().trim().min(1, 'department is required').max(100),
+  role_title: z.string().trim().min(1, 'role_title is required').max(100),
+  certification: z.string().trim().max(200).optional().nullable(),
+  shift_pattern: z.string().trim().max(100).optional().nullable(),
+});
+
 // POST /employees — admin only. Creates the User account AND the
 // Employee record in one transaction, since an employee without a
 // login is useless and a staff-role user without an employee record
 // is a data-integrity gap. Returns a one-time temp password so the
 // admin can hand it to the new hire; only its hash is ever stored.
-employeesRouter.post('/', authenticate, requireRole('admin'), async (req, res) => {
+employeesRouter.post('/', authenticate, requireRole('admin'), validate({ body: createEmployeeSchema }), async (req, res) => {
   const { name, email, role, department, role_title, certification, shift_pattern } = req.body;
-
-  if (!name || !email || !role || !department || !role_title) {
-    return res.status(400).json({
-      error: 'name, email, role, department and role_title are required',
-    });
-  }
-  if (!STAFF_ROLES.includes(role)) {
-    return res.status(400).json({
-      error: `role must be one of: ${STAFF_ROLES.join(', ')}`,
-    });
-  }
 
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
 
-    const existing = await client.query('SELECT id FROM "user" WHERE email = $1', [email]);
+    const existing = await client.query('SELECT id FROM "user" WHERE LOWER(email) = LOWER($1)', [email]);
     if (existing.rows.length > 0) {
       await client.query('ROLLBACK');
       return res.status(409).json({ error: 'An account with that email already exists' });
@@ -87,6 +95,9 @@ employeesRouter.post('/', authenticate, requireRole('admin'), async (req, res) =
     );
   } catch (err) {
     await client.query('ROLLBACK');
+    if (err.code === '23505') {
+      return res.status(409).json({ error: 'An account with that email already exists' });
+    }
     console.error('create employee error:', err.message);
     res.status(500).json({ error: 'Could not create employee' });
   } finally {
@@ -205,20 +216,61 @@ employeesRouter.get('/:id', authenticate, requireRole('admin', 'ops_manager'), a
 
 // PATCH /employees/:id/status — admin only. active <-> on_leave.
 employeesRouter.patch('/:id/status', authenticate, requireRole('admin'), async (req, res) => {
+  const employeeId = parseInt(req.params.id, 10);
+  if (!Number.isInteger(employeeId) || employeeId <= 0) {
+    return res.status(400).json({ error: 'Invalid employee ID' });
+  }
+
   const { status } = req.body;
   if (!['active', 'on_leave'].includes(status)) {
     return res.status(400).json({ error: "status must be 'active' or 'on_leave'" });
   }
+
+  const client = await pool.connect();
   try {
-    const { rows } = await pool.query(
-      `UPDATE employee SET status = $1 WHERE id = $2 RETURNING id, status`,
-      [status, req.params.id]
+    await client.query('BEGIN');
+
+    const targetRes = await client.query(
+      `SELECT e.id, e.status, u.role
+       FROM employee e
+       JOIN "user" u ON u.id = e.user_id
+       WHERE e.id = $1
+       FOR UPDATE OF e`,
+      [employeeId]
     );
-    if (rows.length === 0) return res.status(404).json({ error: 'Employee not found' });
+    if (targetRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Employee not found' });
+    }
+
+    const target = targetRes.rows[0];
+    if (status === 'on_leave' && target.role === 'admin' && target.status === 'active') {
+      const otherAdmins = await client.query(
+        `SELECT e.id
+         FROM employee e
+         JOIN "user" u ON u.id = e.user_id
+         WHERE u.role = 'admin' AND e.status = 'active' AND e.id <> $1
+         FOR UPDATE OF e`,
+        [employeeId]
+      );
+      if (otherAdmins.rows.length === 0) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ error: 'Cannot put the last active admin on leave' });
+      }
+    }
+
+    const { rows } = await client.query(
+      `UPDATE employee SET status = $1 WHERE id = $2 RETURNING id, status`,
+      [status, employeeId]
+    );
+    await client.query('COMMIT');
     res.json({ employee: rows[0] });
   } catch (err) {
+    await client.query('ROLLBACK');
     console.error('update employee status error:', err.message);
     res.status(500).json({ error: 'Could not update employee status' });
+  } finally {
+    client.release();
   }
 });
 

@@ -74,11 +74,11 @@ Generated from the Express route modules in `code/backend/src/routes/` and Socke
 |---|---|---|---|
 | `GET` | `/bookings/search-flights` | Authenticated (`ALL_ROLES`) | Search flights by origin, destination, date, and cabin class with fares |
 | `GET` | `/bookings/flights/:flightId/seats` | Authenticated (`ALL_ROLES`) | Get full seat map and deterministic per-seat prices for a flight |
-| `POST` | `/bookings/hold` | `passenger`, `admin` | Create a 10-minute advisory-locked seat hold |
+| `POST` | `/bookings/hold` | `passenger`, `admin` | Create a 10-minute advisory-locked seat hold (`400` on invalid passenger details/DOB; `409` on seat/passenger conflict or cancelled flight) |
 | `POST` | `/bookings/:id/confirm-payment` | Authenticated (owner or `admin`) | Confirm held booking with mock payment snapshot |
-| `POST` | `/bookings` | `passenger`, `admin` | Direct booking creation (validates seat & passenger overlap) |
-| `POST` | `/bookings/:id/check-in` | Authenticated (owner or `admin`) | Web check-in (within 24h–60m window) with optional seat swap |
-| `POST` | `/bookings/:id/cancel` | Authenticated (owner or `admin`) | Cancel booking (2h cutoff for passengers) and create refund record |
+| `POST` | `/bookings` | `passenger`, `admin` | Direct booking creation (`400` on invalid passenger details/DOB; `409` on seat/passenger conflict) |
+| `POST` | `/bookings/:id/check-in` | Authenticated (owner or `admin`) | Web check-in (within 24h–60m window; `400 CHECK_IN_NOT_OPEN` or `CHECK_IN_CLOSED` outside window) with optional seat swap |
+| `POST` | `/bookings/:id/cancel` | Authenticated (owner or `admin`) | Cancel booking (2h cutoff for passengers; `409` after departure for all roles including `admin`) and create refund record |
 | `POST` | `/bookings/flights/:flightId/flag-no-shows` | `ADMIN_OPS_ROLES` | Mark `checked_in` bookings on departed flight as `no_show` |
 | `GET` | `/bookings/:id/boarding-pass` | Authenticated (owner or `admin`) | Return boarding pass JSON and signed QR data URL (requires check-in) |
 | `GET` | `/bookings/:id/boarding-pass.pdf` | Authenticated (owner or `admin`) | Stream PDF boarding pass via `pdfkit` |
@@ -128,11 +128,11 @@ Generated from the Express route modules in `code/backend/src/routes/` and Socke
 |---|---|---|---|
 | `GET` | `/parking/lots` | Authenticated (`ALL_ROLES`) | List parking lots for an airport with free slot counts & cost estimate |
 | `GET` | `/parking/bookings/mine` | Authenticated (`ALL_ROLES`) | List user's parking reservations |
-| `POST` | `/parking/bookings` | Authenticated (`ALL_ROLES`) | Reserve a parking slot (advisory-locked overlap check) |
+| `POST` | `/parking/bookings` | Authenticated (`ALL_ROLES`) | Reserve a parking slot (`400` if start in past, <15m, or >30d; `409` if slot full or vehicle has overlapping reservation across any airport) |
 | `POST` | `/parking/bookings/:id/cancel` | Authenticated (owner or `ADMIN_OPS_ROLES`) | Cancel parking reservation and record refund |
 | `GET` | `/parking/bookings` | `ADMIN_OPS_ROLES` | List all parking reservations with filters |
 | `GET` | `/parking/lots/:id/occupancy` | `ADMIN_OPS_ROLES` | Get per-slot occupancy for a parking lot |
-| `POST` | `/parking/bookings/:id/entry` | `ADMIN_OPS_ROLES` | Record vehicle gate entry |
+| `POST` | `/parking/bookings/:id/entry` | `ADMIN_OPS_ROLES` | Record vehicle gate entry (`409` if vehicle is already actively parked elsewhere) |
 | `POST` | `/parking/bookings/:id/exit` | `ADMIN_OPS_ROLES` | Record vehicle gate exit |
 
 ### Facilities (`/facilities`)

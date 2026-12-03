@@ -114,19 +114,26 @@ describe('Task 10: Baggage Tracking & Status Pipeline Integration Tests', () => 
     testFlightDeparted = fDepRes.rows[0];
 
     // 7. Seats
-    const sRes = await pool.query(
-      `INSERT INTO seat (flight_id, seat_number, class, is_booked)
-       VALUES ($1, '12A', 'economy', true) RETURNING id`,
-      [testFlightActive.id]
-    );
-    const seatId = sRes.rows[0].id;
+    const makeSeat = async (flightId, seatNumber) => {
+      const r = await pool.query(
+        `INSERT INTO seat (flight_id, seat_number, class, is_booked)
+         VALUES ($1, $2, 'economy', true) RETURNING id`,
+        [flightId, seatNumber]
+      );
+      return r.rows[0].id;
+    };
+    const seatId1 = await makeSeat(testFlightActive.id, '12A');
+    const seatId2 = await makeSeat(testFlightActive.id, '12B');
+    const seatId3 = await makeSeat(testFlightActive.id, '12C');
+    const seatIdCan = await makeSeat(testFlightCancelled.id, '12A');
+    const seatIdDep = await makeSeat(testFlightDeparted.id, '12A');
 
     // 8. Bookings
     const b1Res = await pool.query(
       `INSERT INTO booking (booking_ref, user_id, passenger_id, flight_id, seat_id, status, price_cents)
        VALUES ('BK-BGCHK1', $1, $2, $3, $4, 'checked_in', 500000)
        RETURNING id, booking_ref`,
-      [passengerUser1.id, passengerUser1.passengerId, testFlightActive.id, seatId]
+      [passengerUser1.id, passengerUser1.passengerId, testFlightActive.id, seatId1]
     );
     testBookingCheckedIn1 = b1Res.rows[0];
 
@@ -134,7 +141,7 @@ describe('Task 10: Baggage Tracking & Status Pipeline Integration Tests', () => 
       `INSERT INTO booking (booking_ref, user_id, passenger_id, flight_id, seat_id, status, price_cents)
        VALUES ('BK-BGCHK2', $1, $2, $3, $4, 'checked_in', 500000)
        RETURNING id, booking_ref`,
-      [passengerUser2.id, passengerUser2.passengerId, testFlightActive.id, seatId]
+      [passengerUser2.id, passengerUser2.passengerId, testFlightActive.id, seatId2]
     );
     testBookingCheckedIn2 = b2Res.rows[0];
 
@@ -142,7 +149,7 @@ describe('Task 10: Baggage Tracking & Status Pipeline Integration Tests', () => 
       `INSERT INTO booking (booking_ref, user_id, passenger_id, flight_id, seat_id, status, price_cents)
        VALUES ('BK-BGCONF', $1, $2, $3, $4, 'confirmed', 500000)
        RETURNING id, booking_ref`,
-      [passengerUser1.id, passengerUser1.passengerId, testFlightActive.id, seatId]
+      [passengerUser1.id, passengerUser1.passengerId, testFlightActive.id, seatId3]
     );
     testBookingConfirmed = bConfRes.rows[0];
 
@@ -150,7 +157,7 @@ describe('Task 10: Baggage Tracking & Status Pipeline Integration Tests', () => 
       `INSERT INTO booking (booking_ref, user_id, passenger_id, flight_id, seat_id, status, price_cents)
        VALUES ('BK-BGCAN', $1, $2, $3, $4, 'checked_in', 500000)
        RETURNING id, booking_ref`,
-      [passengerUser1.id, passengerUser1.passengerId, testFlightCancelled.id, seatId]
+      [passengerUser1.id, passengerUser1.passengerId, testFlightCancelled.id, seatIdCan]
     );
     testBookingCancelledFlight = bCanRes.rows[0];
 
@@ -158,7 +165,7 @@ describe('Task 10: Baggage Tracking & Status Pipeline Integration Tests', () => 
       `INSERT INTO booking (booking_ref, user_id, passenger_id, flight_id, seat_id, status, price_cents)
        VALUES ('BK-BGDEP', $1, $2, $3, $4, 'checked_in', 500000)
        RETURNING id, booking_ref`,
-      [passengerUser1.id, passengerUser1.passengerId, testFlightDeparted.id, seatId]
+      [passengerUser1.id, passengerUser1.passengerId, testFlightDeparted.id, seatIdDep]
     );
     testBookingDepartedFlight = bDepRes.rows[0];
   });
@@ -668,6 +675,160 @@ describe('Task 10: Baggage Tracking & Status Pipeline Integration Tests', () => 
       expect(res.status).toBe(400);
       const data = await res.json();
       expect(data.error).toBe('Validation failed');
+    });
+  });
+
+  describe('5. Batch C: DB Constraints, Departed-Schedule Check & Concurrency', () => {
+    it('enforces chk_baggage_weight_range (0.1 to 32.0 kg) at the database level', async () => {
+      await expect(
+        pool.query(
+          `INSERT INTO baggage (booking_id, tag_number, weight, status, last_scanned_location)
+           VALUES ($1, '9999000001', 0.05, 'checked_in', 'Test Desk')`,
+          [testBookingCheckedIn2.id]
+        )
+      ).rejects.toMatchObject({ code: '23514' });
+
+      await expect(
+        pool.query(
+          `INSERT INTO baggage (booking_id, tag_number, weight, status, last_scanned_location)
+           VALUES ($1, '9999000002', 32.50, 'checked_in', 'Test Desk')`,
+          [testBookingCheckedIn2.id]
+        )
+      ).rejects.toMatchObject({ code: '23514' });
+    });
+
+    it('enforces chk_baggage_scan_status and chk_baggage_scan_location_non_empty at the database level', async () => {
+      const bagRes = await pool.query(
+        'SELECT id FROM baggage WHERE booking_id = $1 LIMIT 1',
+        [testBookingCheckedIn1.id]
+      );
+      const bagId = bagRes.rows[0].id;
+
+      await expect(
+        pool.query(
+          `INSERT INTO baggage_scan (baggage_id, status, location)
+           VALUES ($1, 'invalid_status', 'Gate 1')`,
+          [bagId]
+        )
+      ).rejects.toMatchObject({ code: '23514' });
+
+      await expect(
+        pool.query(
+          `INSERT INTO baggage_scan (baggage_id, status, location)
+           VALUES ($1, 'loaded', '   ')`,
+          [bagId]
+        )
+      ).rejects.toMatchObject({ code: '23514' });
+    });
+
+    it('rejects non-numeric weight strings such as "15abc" (400)', async () => {
+      const res = await fetch(`${baseUrl}/bookings/${testBookingCheckedIn2.id}/baggage`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${groundCrewToken}`,
+        },
+        body: JSON.stringify({ weight: '15abc' }),
+      });
+      expect(res.status).toBe(400);
+      const data = await res.json();
+      expect(data.error).toContain('Weight must be between');
+    });
+
+    it('rejects registration when a scheduled flight has already passed its scheduled_departure (409)', async () => {
+      const airRes = await pool.query("SELECT id, code FROM airport WHERE code IN ('DEL', 'BOM') ORDER BY code");
+      const delId = airRes.rows.find((a) => a.code === 'DEL').id;
+      const bomId = airRes.rows.find((a) => a.code === 'BOM').id;
+      const actRes = await pool.query('SELECT id FROM aircraft_type LIMIT 1');
+      const actId = actRes.rows[0].id;
+
+      const fPastRes = await pool.query(
+        `INSERT INTO flight (flight_number, aircraft_type_id, origin_id, dest_id,
+                             scheduled_departure, scheduled_arrival, status, base_price_cents)
+         VALUES ('BG-PASTSCH', $1, $2, $3, now() - INTERVAL '1 hour', now() + INTERVAL '1 hour', 'scheduled', 500000)
+         RETURNING id`,
+        [actId, delId, bomId]
+      );
+      const seatRes = await pool.query(
+        `INSERT INTO seat (flight_id, seat_number, class, is_booked)
+         VALUES ($1, '14A', 'economy', true) RETURNING id`,
+        [fPastRes.rows[0].id]
+      );
+      const bPastRes = await pool.query(
+        `INSERT INTO booking (booking_ref, user_id, passenger_id, flight_id, seat_id, status, price_cents)
+         VALUES ('BK-BGPAST', $1, $2, $3, $4, 'checked_in', 500000)
+         RETURNING id`,
+        [passengerUser1.id, passengerUser1.passengerId, fPastRes.rows[0].id, seatRes.rows[0].id]
+      );
+
+      const res = await fetch(`${baseUrl}/bookings/${bPastRes.rows[0].id}/baggage`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${groundCrewToken}`,
+        },
+        body: JSON.stringify({ weight: 12.0 }),
+      });
+      expect(res.status).toBe(409);
+      const data = await res.json();
+      expect(data.error).toContain('Cannot register baggage for departed or cancelled flight');
+    });
+
+    it('enforces max 3 bags per booking under concurrent registration requests', async () => {
+      const seatRes = await pool.query(
+        `INSERT INTO seat (flight_id, seat_number, class, is_booked)
+         VALUES ($1, '15A', 'economy', true) RETURNING id`,
+        [testFlightActive.id]
+      );
+      const bRes = await pool.query(
+        `INSERT INTO booking (booking_ref, user_id, passenger_id, flight_id, seat_id, status, price_cents)
+         VALUES ('BK-BGCONC', $1, $2, $3, $4, 'checked_in', 500000)
+         RETURNING id`,
+        [passengerUser1.id, passengerUser1.passengerId, testFlightActive.id, seatRes.rows[0].id]
+      );
+      const concBookingId = bRes.rows[0].id;
+
+      // Seed 2 bags first
+      for (const w of [10, 11]) {
+        const r = await fetch(`${baseUrl}/bookings/${concBookingId}/baggage`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${groundCrewToken}`,
+          },
+          body: JSON.stringify({ weight: w }),
+        });
+        expect(r.status).toBe(201);
+      }
+
+      // Fire 2 concurrent requests for the 3rd slot
+      const [r1, r2] = await Promise.all([
+        fetch(`${baseUrl}/bookings/${concBookingId}/baggage`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${groundCrewToken}`,
+          },
+          body: JSON.stringify({ weight: 12 }),
+        }),
+        fetch(`${baseUrl}/bookings/${concBookingId}/baggage`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${groundCrewToken}`,
+          },
+          body: JSON.stringify({ weight: 13 }),
+        }),
+      ]);
+
+      const statuses = [r1.status, r2.status].sort();
+      expect(statuses).toEqual([201, 409]);
+
+      const countRes = await pool.query(
+        'SELECT COUNT(*)::int AS count FROM baggage WHERE booking_id = $1',
+        [concBookingId]
+      );
+      expect(countRes.rows[0].count).toBe(3);
     });
   });
 });

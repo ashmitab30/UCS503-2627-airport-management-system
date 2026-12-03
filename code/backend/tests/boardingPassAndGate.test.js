@@ -113,13 +113,20 @@ describe('Task 7: Signed Boarding Pass, Public Verification & Gate Boarding Test
     testDepartedFlight = fDepRes.rows[0];
 
     // 6. Create seats
-    const sRes = await pool.query(
-      `INSERT INTO seat (flight_id, seat_number, class, is_booked)
-       VALUES ($1, '04F', 'business', true)
-       RETURNING id`,
-      [testFlight.id]
-    );
-    testSeat = sRes.rows[0];
+    const makeSeat = async (flightId, seatNumber) => {
+      const r = await pool.query(
+        `INSERT INTO seat (flight_id, seat_number, class, is_booked)
+         VALUES ($1, $2, 'business', true)
+         RETURNING id`,
+        [flightId, seatNumber]
+      );
+      return r.rows[0];
+    };
+    testSeat = await makeSeat(testFlight.id, '04F');
+    const seatConfirmed = await makeSeat(testFlight.id, '04E');
+    const seatBoarded = await makeSeat(testFlight.id, '04D');
+    const seatCancelledFlight = await makeSeat(testCancelledFlight.id, '04F');
+    const seatDepartedFlight = await makeSeat(testDepartedFlight.id, '04F');
 
     // 7. Create bookings with different statuses
     // Confirmed booking (not checked in yet)
@@ -127,7 +134,7 @@ describe('Task 7: Signed Boarding Pass, Public Verification & Gate Boarding Test
       `INSERT INTO booking (booking_ref, user_id, passenger_id, flight_id, seat_id, status, price_cents)
        VALUES ('T7CONF1', $1, $2, $3, $4, 'confirmed', 500000)
        RETURNING id, booking_ref`,
-      [testUser.id, testPassenger.id, testFlight.id, testSeat.id]
+      [testUser.id, testPassenger.id, testFlight.id, seatConfirmed.id]
     );
     testBookingConfirmed = bConfRes.rows[0];
 
@@ -145,7 +152,7 @@ describe('Task 7: Signed Boarding Pass, Public Verification & Gate Boarding Test
       `INSERT INTO booking (booking_ref, user_id, passenger_id, flight_id, seat_id, status, price_cents)
        VALUES ('T7BRDD1', $1, $2, $3, $4, 'boarded', 500000)
        RETURNING id, booking_ref`,
-      [testUser.id, testPassenger.id, testFlight.id, testSeat.id]
+      [testUser.id, testPassenger.id, testFlight.id, seatBoarded.id]
     );
     testBookingBoarded = bBrdRes.rows[0];
 
@@ -163,7 +170,7 @@ describe('Task 7: Signed Boarding Pass, Public Verification & Gate Boarding Test
       `INSERT INTO booking (booking_ref, user_id, passenger_id, flight_id, seat_id, status, price_cents)
        VALUES ('T7BGCAN', $1, $2, $3, $4, 'checked_in', 500000)
        RETURNING id, booking_ref`,
-      [testUser.id, testPassenger.id, testCancelledFlight.id, testSeat.id]
+      [testUser.id, testPassenger.id, testCancelledFlight.id, seatCancelledFlight.id]
     );
     testBookingCancelledFlight = bCanRes.rows[0];
 
@@ -172,7 +179,7 @@ describe('Task 7: Signed Boarding Pass, Public Verification & Gate Boarding Test
       `INSERT INTO booking (booking_ref, user_id, passenger_id, flight_id, seat_id, status, price_cents)
        VALUES ('T7BGDEP', $1, $2, $3, $4, 'checked_in', 500000)
        RETURNING id, booking_ref`,
-      [testUser.id, testPassenger.id, testDepartedFlight.id, testSeat.id]
+      [testUser.id, testPassenger.id, testDepartedFlight.id, seatDepartedFlight.id]
     );
     testBookingDepartedFlight = bDepRes.rows[0];
   });

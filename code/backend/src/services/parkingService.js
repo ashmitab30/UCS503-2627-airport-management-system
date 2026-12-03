@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { pool } from '../db/pool.js';
 import {
   ADVISORY_LOCK_DOMAINS,
+  PARKING_MIN_DURATION_MINUTES,
   PARKING_MAX_DURATION_DAYS,
   PARKING_BOOKING_STATUSES,
   PARKING_SLOT_STATUSES,
@@ -9,11 +10,22 @@ import {
 } from '../constants/index.js';
 
 export {
+  PARKING_MIN_DURATION_MINUTES,
   PARKING_MAX_DURATION_DAYS,
   PARKING_BOOKING_STATUSES,
   PARKING_SLOT_STATUSES,
   INDIAN_VEHICLE_PLATE_REGEX,
 };
+
+function hashVehiclePlate(plate) {
+  const normalized = String(plate || '').trim().toUpperCase();
+  let hash = 2166136261;
+  for (let i = 0; i < normalized.length; i += 1) {
+    hash ^= normalized.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash | 0;
+}
 
 /**
  * ARCHITECTURAL RULE / CONCURRENCY MODEL:
@@ -109,6 +121,13 @@ export function validateReservationWindow(fromString, untilString) {
   }
 
   const durationMs = untilDate.getTime() - fromDate.getTime();
+  const minMs = PARKING_MIN_DURATION_MINUTES * 60_000;
+  if (durationMs < minMs) {
+    return {
+      valid: false,
+      error: `Reservation duration must be at least ${PARKING_MIN_DURATION_MINUTES} minutes`,
+    };
+  }
   const maxMs = PARKING_MAX_DURATION_DAYS * 24 * 3600 * 1000;
   if (durationMs > maxMs) {
     return {
@@ -236,7 +255,11 @@ export async function createParkingBooking({
   try {
     await client.query('BEGIN');
 
-    // 1. Advisory transaction-level lock on the lot
+    // 1. Advisory transaction-level locks: vehicle first (cross-airport), then lot
+    await client.query('SELECT pg_advisory_xact_lock($1, $2)', [
+      ADVISORY_LOCK_DOMAINS.PARKING_VEHICLE,
+      hashVehiclePlate(plateValidation.plate),
+    ]);
     await client.query('SELECT pg_advisory_xact_lock($1, $2)', [
       ADVISORY_LOCK_DOMAINS.PARKING_SLOT,
       lotIdNum,
@@ -257,6 +280,29 @@ export async function createParkingBooking({
       throw err;
     }
     const lot = lotRes.rows[0];
+
+    // 2b. Enforce one active/overlapping reservation per vehicle across all airports
+    const vehicleOverlapRes = await client.query(
+      `SELECT pb.id, pb.booking_ref, a.code AS airport_code
+       FROM parking_booking pb
+       JOIN parking_slot ps ON ps.id = pb.slot_id
+       JOIN parking_lot pl ON pl.id = ps.lot_id
+       JOIN airport a ON a.id = pl.airport_id
+       WHERE pb.vehicle_number = $1
+         AND pb.status IN ('reserved', 'active')
+         AND pb.reserved_from < $3
+         AND pb.reserved_until > $2
+       LIMIT 1`,
+      [plateValidation.plate, fromDate, untilDate]
+    );
+    if (vehicleOverlapRes.rows.length > 0) {
+      const existing = vehicleOverlapRes.rows[0];
+      const err = new Error(
+        `Vehicle ${plateValidation.plate} already has an overlapping parking reservation (${existing.booking_ref} at ${existing.airport_code})`
+      );
+      err.status = 409;
+      throw err;
+    }
 
     // 3. Find an available slot with no overlapping non-cancelled booking in [fromDate, untilDate]
     const slotRes = await client.query(
@@ -329,6 +375,15 @@ export async function createParkingBooking({
     return result;
   } catch (err) {
     await client.query('ROLLBACK');
+    if (err.code === '23P01' || err.code === '23505') {
+      const conflictErr = new Error(
+        err.constraint === 'excl_parking_vehicle_window' || err.constraint === 'uq_parking_active_vehicle'
+          ? `Vehicle ${plateValidation.plate} already has an overlapping or active parking reservation`
+          : 'Selected parking slot is no longer available for this window'
+      );
+      conflictErr.status = 409;
+      throw conflictErr;
+    }
     throw err;
   } finally {
     client.release();
@@ -487,6 +542,32 @@ export async function recordParkingEntry({
       throw err;
     }
 
+    await client.query('SELECT pg_advisory_xact_lock($1, $2)', [
+      ADVISORY_LOCK_DOMAINS.PARKING_VEHICLE,
+      hashVehiclePlate(booking.vehicle_number),
+    ]);
+
+    const activeVehicleRes = await client.query(
+      `SELECT pb.id, pb.booking_ref, a.code AS airport_code
+       FROM parking_booking pb
+       JOIN parking_slot ps ON ps.id = pb.slot_id
+       JOIN parking_lot pl ON pl.id = ps.lot_id
+       JOIN airport a ON a.id = pl.airport_id
+       WHERE pb.vehicle_number = $1
+         AND pb.status = 'active'
+         AND pb.id <> $2
+       LIMIT 1`,
+      [booking.vehicle_number, bId]
+    );
+    if (activeVehicleRes.rows.length > 0) {
+      const active = activeVehicleRes.rows[0];
+      const err = new Error(
+        `Vehicle ${booking.vehicle_number} is already actively parked at ${active.airport_code} (booking ${active.booking_ref})`
+      );
+      err.status = 409;
+      throw err;
+    }
+
     // Update booking
     const updateRes = await client.query(
       `UPDATE parking_booking
@@ -512,6 +593,11 @@ export async function recordParkingEntry({
     return { ...updated, slot_number: booking.slot_number };
   } catch (err) {
     await client.query('ROLLBACK');
+    if (err.code === '23505') {
+      const conflictErr = new Error('This vehicle is already actively parked at another location');
+      conflictErr.status = 409;
+      throw conflictErr;
+    }
     throw err;
   } finally {
     client.release();

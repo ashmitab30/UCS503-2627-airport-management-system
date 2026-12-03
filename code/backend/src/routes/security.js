@@ -267,17 +267,17 @@ securityRouter.post(
 
       const booking = bRes.rows[0];
 
-      // Booking status must be confirmed or checked_in
-      if (!['confirmed', 'checked_in'].includes(booking.booking_status)) {
-        return res.status(409).json({
-          error: `Booking ${booking.booking_ref} is not confirmed or checked in (current status: ${booking.booking_status})`,
-        });
-      }
-
       // Flight must not be cancelled or departed
       if (['cancelled', 'departed', 'in_air', 'landed'].includes(booking.flight_status) || Boolean(booking.actual_departure)) {
         return res.status(409).json({
           error: `Flight ${booking.flight_number} is ${booking.flight_status}; passenger screening is closed for departed or cancelled flights`,
+        });
+      }
+
+      // Booking status must be checked_in
+      if (booking.booking_status !== 'checked_in') {
+        return res.status(409).json({
+          error: `Booking ${booking.booking_ref} must be checked in for screening (current status: ${booking.booking_status})`,
         });
       }
 
@@ -331,6 +331,15 @@ securityRouter.post(
         },
       });
     } catch (err) {
+      if (err.code === '23505' || err.code === '23P01') {
+        return res.status(409).json({ error: 'Screening conflicts with existing record' });
+      }
+      if (err.code === '23514') {
+        return res.status(400).json({ error: 'Invalid screening data' });
+      }
+      if (err.code === '23503') {
+        return res.status(404).json({ error: 'Referenced checkpoint or booking not found' });
+      }
       console.error('record screening error:', err.message);
       res.status(500).json({ error: 'Could not record screening log' });
     }
