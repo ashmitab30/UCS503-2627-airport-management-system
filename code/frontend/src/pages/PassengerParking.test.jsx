@@ -398,4 +398,79 @@ describe('PassengerParking page (Stitch rebuild)', () => {
     expect(upiOption.getAttribute('aria-checked')).toBe('true');
     expect(cardOption.getAttribute('aria-checked')).toBe('false');
   });
+
+  it('shows inline validation messages in priority order (lot, vehicle, entry missing, exit<=entry, <15m, entry in past) and clears when fixed', async () => {
+    apiFetch.mockImplementation((path) => {
+      if (path === '/airports') return Promise.resolve({ airports: SAMPLE_AIRPORTS });
+      if (path.startsWith('/parking/lots?')) return Promise.resolve({ lots: SAMPLE_LOTS });
+      if (path === '/parking/bookings/mine') return Promise.resolve({ bookings: [] });
+      return Promise.resolve({});
+    });
+
+    render(
+      <MemoryRouter>
+        <PassengerParking />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getAllByText('Terminal 3 Multi-Level (P1)').length).toBeGreaterThan(0);
+    });
+
+    const reserveBtn = screen.getByRole('button', { name: /Reserve Spot/i });
+    const vehicleInput = screen.getByLabelText('Vehicle Registration Number');
+    const entryInput = screen.getByLabelText('Entry Date & Time');
+    const exitInput = screen.getByLabelText('Exit Date & Time');
+
+    // 1. Vehicle missing
+    expect(reserveBtn.disabled).toBe(true);
+    expect(screen.getByRole('alert').textContent).toBe('Enter a vehicle number to continue');
+
+    // 2. Vehicle invalid
+    fireEvent.change(vehicleInput, { target: { value: 'AB' } });
+    expect(screen.getByRole('alert').textContent).toMatch(/too short/i);
+
+    // Fix vehicle
+    fireEvent.change(vehicleInput, { target: { value: 'MH12AB1234' } });
+    expect(reserveBtn.disabled).toBe(false);
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    // 3. Entry time missing
+    fireEvent.change(entryInput, { target: { value: '' } });
+    expect(reserveBtn.disabled).toBe(true);
+    expect(screen.getByRole('alert').textContent).toBe('Entry time is required');
+
+    // 4. Exit before or equal to entry
+    const base = new Date(Date.now() + 24 * 3600_000);
+    const pad = (n) => String(n).padStart(2, '0');
+    const fmt = (d) =>
+      `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+
+    const entryStr = fmt(base);
+    fireEvent.change(entryInput, { target: { value: entryStr } });
+    fireEvent.change(exitInput, { target: { value: entryStr } });
+    expect(reserveBtn.disabled).toBe(true);
+    expect(screen.getByRole('alert').textContent).toBe('Exit time must be after entry time');
+
+    // 5. Duration under 15 minutes
+    const plus10Min = fmt(new Date(base.getTime() + 10 * 60_000));
+    fireEvent.change(exitInput, { target: { value: plus10Min } });
+    expect(reserveBtn.disabled).toBe(true);
+    expect(screen.getByRole('alert').textContent).toBe('Reservation must be at least 15 minutes');
+
+    // 6. Entry in the past
+    const pastEntry = fmt(new Date(Date.now() - 2 * 3600_000));
+    const pastExit = fmt(new Date(Date.now() - 1 * 3600_000));
+    fireEvent.change(entryInput, { target: { value: pastEntry } });
+    fireEvent.change(exitInput, { target: { value: pastExit } });
+    expect(reserveBtn.disabled).toBe(true);
+    expect(screen.getByRole('alert').textContent).toBe("Entry time can't be in the past");
+
+    // Fix to valid future >= 15m window -> alert disappears and button enables
+    const validExit = fmt(new Date(base.getTime() + 2 * 3600_000));
+    fireEvent.change(entryInput, { target: { value: entryStr } });
+    fireEvent.change(exitInput, { target: { value: validExit } });
+    expect(reserveBtn.disabled).toBe(false);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
 });

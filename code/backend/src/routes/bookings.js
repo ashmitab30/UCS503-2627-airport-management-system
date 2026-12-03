@@ -146,19 +146,51 @@ bookingsRouter.get('/flights/:flightId/seats', authenticate, async (req, res) =>
   }
 });
 
+const optionalTrimmedString = (minLen, maxLen, label) =>
+  z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+    z
+      .string()
+      .trim()
+      .min(minLen, `${label} must be at least ${minLen} characters`)
+      .max(maxLen, `${label} cannot exceed ${maxLen} characters`)
+      .optional()
+  );
+
+const optionalDobSchema = z.preprocess(
+  (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+  z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'date_of_birth must be in YYYY-MM-DD format')
+    .refine(
+      (val) => {
+        const d = new Date(`${val}T00:00:00Z`);
+        if (Number.isNaN(d.getTime())) return false;
+        const [y, m, day] = val.split('-').map(Number);
+        if (d.getUTCFullYear() !== y || d.getUTCMonth() + 1 !== m || d.getUTCDate() !== day) {
+          return false;
+        }
+        const today = new Date().toISOString().slice(0, 10);
+        return val >= '1900-01-01' && val <= today;
+      },
+      { message: 'date_of_birth must be a valid date between 1900-01-01 and today' }
+    )
+    .optional()
+);
+
 const holdOrBookSchema = z.object({
   flight_id: z.number().int().positive('flight_id must be a positive integer'),
   seat_id: z.number().int().positive('seat_id must be a positive integer'),
   assistance_type: z.enum(ASSISTANCE_TYPES).optional().nullable(),
-  assistance_notes: z.string().optional().nullable(),
+  assistance_notes: z.string().max(500).optional().nullable(),
   passenger: z
     .object({
-      name: z.string().min(1),
-      email: z.string().email(),
-      phone: z.string().optional(),
-      passport_number: z.string().optional(),
-      nationality: z.string().optional(),
-      date_of_birth: z.string().optional(),
+      name: z.string().trim().min(2, 'Passenger name must be at least 2 characters').max(100, 'Passenger name cannot exceed 100 characters'),
+      email: z.string().trim().email('Valid passenger email is required').max(255),
+      phone: optionalTrimmedString(7, 20, 'Phone'),
+      passport_number: optionalTrimmedString(4, 50, 'Passport number'),
+      nationality: optionalTrimmedString(2, 50, 'Nationality'),
+      date_of_birth: optionalDobSchema,
     })
     .optional(),
 });

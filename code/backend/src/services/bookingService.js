@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { pool } from '../db/pool.js';
 import { SEAT_CLASS_MULTIPLIERS, ASSISTANCE_TYPES, ADMIN_OPS_ROLES, BOARDING_GROUPS, ADVISORY_LOCK_DOMAINS } from '../constants/index.js';
-import { hasDeparted } from './flightTime.js';
+import { hasDeparted, isCheckInAllowed } from './flightTime.js';
 
 export const HOLD_EXPIRY_MINUTES = 10;
 
@@ -738,7 +738,7 @@ export async function checkInBooking({ bookingId, userId, seatId = null }, dbCli
 
     const bRes = await client.query(
       `SELECT b.id, b.user_id, b.flight_id, b.seat_id, b.status, b.booking_ref,
-              f.scheduled_departure, f.actual_departure, f.status AS flight_status
+              f.scheduled_departure, f.estimated_departure, f.actual_departure, f.status AS flight_status
        FROM booking b
        JOIN flight f ON f.id = b.flight_id
        WHERE b.id = $1
@@ -767,28 +767,16 @@ export async function checkInBooking({ bookingId, userId, seatId = null }, dbCli
       return { ok: false, status: 400, error: `Cannot check in booking with status '${b.status}'` };
     }
 
-    if (b.flight_status === 'cancelled') {
-      if (ownsClient) await client.query('ROLLBACK');
-      return { ok: false, status: 400, error: 'Flight is cancelled', code: 'FLIGHT_CANCELLED' };
-    }
-
-    // Departure and window check
+    // Departure and check-in window validation (24h before scheduled departure to 60m before departure)
     const now = new Date();
-    if (hasDeparted(b, now)) {
-      if (ownsClient) await client.query('ROLLBACK');
-      return { ok: false, status: 400, error: 'Flight has already departed', code: 'FLIGHT_DEPARTED' };
-    }
-
-    const depTime = new Date(b.scheduled_departure).getTime();
-    const diffHours = (depTime - now.getTime()) / (1000 * 3600);
-
-    if (diffHours > 24) {
+    const checkInGate = isCheckInAllowed(b, now);
+    if (!checkInGate.allowed) {
       if (ownsClient) await client.query('ROLLBACK');
       return {
         ok: false,
         status: 400,
-        error: 'Web check-in opens 24 hours before scheduled departure',
-        code: 'CHECK_IN_NOT_OPEN',
+        error: checkInGate.reason,
+        code: checkInGate.code,
       };
     }
 
@@ -915,7 +903,7 @@ export async function cancelBooking({ bookingId, userId, isAdmin = false }, dbCl
 
     const bRes = await client.query(
       `SELECT b.id, b.user_id, b.flight_id, b.seat_id, b.status, b.price_cents,
-              f.scheduled_departure, f.status AS flight_status
+              f.scheduled_departure, f.estimated_departure, f.actual_departure, f.status AS flight_status
        FROM booking b
        JOIN flight f ON f.id = b.flight_id
        WHERE b.id = $1
@@ -943,6 +931,11 @@ export async function cancelBooking({ bookingId, userId, isAdmin = false }, dbCl
     if (b.status === 'boarded' || b.status === 'no_show') {
       if (ownsClient) await client.query('ROLLBACK');
       return { ok: false, status: 400, error: `Cannot cancel booking with status '${b.status}'` };
+    }
+
+    if (hasDeparted(b) || ['departed', 'in_air', 'landed'].includes(b.flight_status)) {
+      if (ownsClient) await client.query('ROLLBACK');
+      return { ok: false, status: 409, error: 'Cannot cancel a booking after the flight has departed' };
     }
 
     // If passenger cancellation, must be > 2 hours before departure

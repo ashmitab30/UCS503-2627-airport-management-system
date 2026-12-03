@@ -10,6 +10,7 @@ import { formatINR } from '../utils/format.js';
 import {
   validateVehiclePlate,
   calculateParkingPrice,
+  validateParkingReservationForm,
 } from '../utils/parkingValidation.js';
 import ParkingZoneGrid from './parking/ParkingZoneGrid.jsx';
 import ParkingReservationsList from './parking/ParkingReservationsList.jsx';
@@ -109,6 +110,17 @@ export default function PassengerParking() {
 
   const loadLots = async () => {
     if (!token || !selectedAirportId || !fromDateTime || !untilDateTime) return;
+    const fromD = new Date(fromDateTime);
+    const untilD = new Date(untilDateTime);
+    if (
+      isNaN(fromD.getTime()) ||
+      isNaN(untilD.getTime()) ||
+      fromD.getTime() < Date.now() - 60_000 ||
+      untilD.getTime() <= fromD.getTime() ||
+      untilD.getTime() - fromD.getTime() < 15 * 60_000
+    ) {
+      return;
+    }
     setLotsLoading(true);
     setLotsError(null);
     try {
@@ -247,16 +259,14 @@ export default function PassengerParking() {
       ? selectedLot.estimated_cost
       : priceEstimate?.amountRupees ?? 0;
 
-  let disabledReason = null;
-  if (!selectedLot) {
-    disabledReason = 'Select a parking zone to continue';
-  } else if (priceEstimate && !priceEstimate.valid) {
-    disabledReason = priceEstimate.error;
-  } else if (!vehicleNumber.trim()) {
-    disabledReason = 'Enter a vehicle number to continue';
-  } else if (vehicleError) {
-    disabledReason = vehicleError;
-  }
+  const formValidation = validateParkingReservationForm({
+    airportId: selectedAirportId,
+    selectedLot,
+    vehicleNumber,
+    fromDateTime,
+    untilDateTime,
+  });
+  const disabledReason = formValidation.valid ? null : formValidation.reason;
 
   const isReserveDisabled = bookingSubmitting || Boolean(disabledReason);
   const availableZonesCount = lots.filter((l) => Number(l.free_slots) > 0).length;
@@ -387,12 +397,14 @@ export default function PassengerParking() {
                   <DateTimePicker
                     label="Entry Date & Time"
                     value={fromDateTime}
+                    minDate={new Date().toISOString().slice(0, 10)}
                     onChange={(val) => setFromDateTime(val)}
                     required
                   />
                   <DateTimePicker
                     label="Exit Date & Time"
                     value={untilDateTime}
+                    minDate={fromDateTime ? fromDateTime.slice(0, 10) : new Date().toISOString().slice(0, 10)}
                     onChange={(val) => setUntilDateTime(val)}
                     required
                   />
@@ -475,14 +487,23 @@ export default function PassengerParking() {
                 </div>
               )}
 
-              {/* Primary CTA Button + Helper */}
-              <div className="flex flex-col gap-1.5">
+              {/* Primary CTA Button + Inline Validation Reason */}
+              <div className="flex flex-col gap-2">
+                {disabledReason && !bookingSubmitting && (
+                  <p
+                    role="alert"
+                    aria-live="polite"
+                    className="text-xs font-semibold text-error text-center m-0"
+                  >
+                    {disabledReason}
+                  </p>
+                )}
                 <button
                   type="submit"
                   disabled={isReserveDisabled}
                   className={`w-full h-11 rounded-xl text-[13px] font-bold flex items-center justify-center gap-2 border-0 transition-all ${
                     isReserveDisabled
-                      ? 'bg-surface-container text-on-surface-variant cursor-not-allowed'
+                      ? 'bg-surface-container text-on-surface-variant opacity-60 cursor-not-allowed'
                       : 'bg-gradient-to-r from-primary to-primary-container text-on-primary cursor-pointer shadow-card hover:shadow-elevated'
                   }`}
                 >
@@ -495,11 +516,6 @@ export default function PassengerParking() {
                   </span>
                   <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
                 </button>
-                {disabledReason && !bookingSubmitting && (
-                  <p className="text-xs text-on-surface-variant text-center m-0">
-                    {disabledReason}
-                  </p>
-                )}
               </div>
             </form>
 

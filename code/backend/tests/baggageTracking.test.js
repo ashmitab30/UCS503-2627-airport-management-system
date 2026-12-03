@@ -114,19 +114,26 @@ describe('Task 10: Baggage Tracking & Status Pipeline Integration Tests', () => 
     testFlightDeparted = fDepRes.rows[0];
 
     // 7. Seats
-    const sRes = await pool.query(
-      `INSERT INTO seat (flight_id, seat_number, class, is_booked)
-       VALUES ($1, '12A', 'economy', true) RETURNING id`,
-      [testFlightActive.id]
-    );
-    const seatId = sRes.rows[0].id;
+    const makeSeat = async (flightId, seatNumber) => {
+      const r = await pool.query(
+        `INSERT INTO seat (flight_id, seat_number, class, is_booked)
+         VALUES ($1, $2, 'economy', true) RETURNING id`,
+        [flightId, seatNumber]
+      );
+      return r.rows[0].id;
+    };
+    const seatId1 = await makeSeat(testFlightActive.id, '12A');
+    const seatId2 = await makeSeat(testFlightActive.id, '12B');
+    const seatId3 = await makeSeat(testFlightActive.id, '12C');
+    const seatIdCan = await makeSeat(testFlightCancelled.id, '12A');
+    const seatIdDep = await makeSeat(testFlightDeparted.id, '12A');
 
     // 8. Bookings
     const b1Res = await pool.query(
       `INSERT INTO booking (booking_ref, user_id, passenger_id, flight_id, seat_id, status, price_cents)
        VALUES ('BK-BGCHK1', $1, $2, $3, $4, 'checked_in', 500000)
        RETURNING id, booking_ref`,
-      [passengerUser1.id, passengerUser1.passengerId, testFlightActive.id, seatId]
+      [passengerUser1.id, passengerUser1.passengerId, testFlightActive.id, seatId1]
     );
     testBookingCheckedIn1 = b1Res.rows[0];
 
@@ -134,7 +141,7 @@ describe('Task 10: Baggage Tracking & Status Pipeline Integration Tests', () => 
       `INSERT INTO booking (booking_ref, user_id, passenger_id, flight_id, seat_id, status, price_cents)
        VALUES ('BK-BGCHK2', $1, $2, $3, $4, 'checked_in', 500000)
        RETURNING id, booking_ref`,
-      [passengerUser2.id, passengerUser2.passengerId, testFlightActive.id, seatId]
+      [passengerUser2.id, passengerUser2.passengerId, testFlightActive.id, seatId2]
     );
     testBookingCheckedIn2 = b2Res.rows[0];
 
@@ -142,7 +149,7 @@ describe('Task 10: Baggage Tracking & Status Pipeline Integration Tests', () => 
       `INSERT INTO booking (booking_ref, user_id, passenger_id, flight_id, seat_id, status, price_cents)
        VALUES ('BK-BGCONF', $1, $2, $3, $4, 'confirmed', 500000)
        RETURNING id, booking_ref`,
-      [passengerUser1.id, passengerUser1.passengerId, testFlightActive.id, seatId]
+      [passengerUser1.id, passengerUser1.passengerId, testFlightActive.id, seatId3]
     );
     testBookingConfirmed = bConfRes.rows[0];
 
@@ -150,7 +157,7 @@ describe('Task 10: Baggage Tracking & Status Pipeline Integration Tests', () => 
       `INSERT INTO booking (booking_ref, user_id, passenger_id, flight_id, seat_id, status, price_cents)
        VALUES ('BK-BGCAN', $1, $2, $3, $4, 'checked_in', 500000)
        RETURNING id, booking_ref`,
-      [passengerUser1.id, passengerUser1.passengerId, testFlightCancelled.id, seatId]
+      [passengerUser1.id, passengerUser1.passengerId, testFlightCancelled.id, seatIdCan]
     );
     testBookingCancelledFlight = bCanRes.rows[0];
 
@@ -158,7 +165,7 @@ describe('Task 10: Baggage Tracking & Status Pipeline Integration Tests', () => 
       `INSERT INTO booking (booking_ref, user_id, passenger_id, flight_id, seat_id, status, price_cents)
        VALUES ('BK-BGDEP', $1, $2, $3, $4, 'checked_in', 500000)
        RETURNING id, booking_ref`,
-      [passengerUser1.id, passengerUser1.passengerId, testFlightDeparted.id, seatId]
+      [passengerUser1.id, passengerUser1.passengerId, testFlightDeparted.id, seatIdDep]
     );
     testBookingDepartedFlight = bDepRes.rows[0];
   });

@@ -80,6 +80,7 @@ export const ADVISORY_LOCK_DOMAINS = {
   PARKING_SLOT: 4,
   SEAT: 5,
   PASSENGER_BOOKING: 6,
+  PARKING_VEHICLE: 7,
 };
 
 // Baggage management constants
@@ -100,6 +101,7 @@ export const BAGGAGE_WEIGHT_MAX = 32.0;
 export const MAX_BAGS_PER_BOOKING = 3;
 
 // Parking management constants
+export const PARKING_MIN_DURATION_MINUTES = 15;
 export const PARKING_MAX_DURATION_DAYS = 30;
 export const PARKING_BOOKING_STATUSES = ['reserved', 'active', 'completed', 'cancelled'];
 export const PARKING_SLOT_STATUSES = ['free', 'occupied', 'reserved'];
