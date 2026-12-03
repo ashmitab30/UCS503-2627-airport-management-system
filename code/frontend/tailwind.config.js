@@ -19,6 +19,7 @@ export default {
         'body-md': ["'Plus Jakarta Sans'", 'system-ui', 'sans-serif'],
         'body-sm': ["'Plus Jakarta Sans'", 'system-ui', 'sans-serif'],
         telemetry: ["'Plus Jakarta Sans'", 'system-ui', 'sans-serif'],
+        'iata-code': ["'Plus Jakarta Sans'", 'system-ui', 'sans-serif'],
         'iata-code-sm': ["'Plus Jakarta Sans'", 'system-ui', 'sans-serif'],
       },
       fontSize: {
@@ -29,6 +30,7 @@ export default {
         'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0em', fontWeight: '400' }],
         'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0em', fontWeight: '400' }],
         telemetry: ['14px', { lineHeight: '18px', letterSpacing: '0.02em', fontWeight: '600' }],
+        'iata-code': ['28px', { lineHeight: '32px', letterSpacing: '0.02em', fontWeight: '800' }],
         'iata-code-sm': ['18px', { lineHeight: '22px', letterSpacing: '0.04em', fontWeight: '700' }],
       },
       colors: {
