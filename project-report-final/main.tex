@@ -1,0 +1,75 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{titling}
+
+\pretitle{\begin{center}\bfseries\fontsize{18bp}{18bp}\selectfont}
+\makeatletter
+\newcommand{\BvrSubtitle}[1]{%
+  \posttitle{%
+    \par\end{center}
+    \begin{center}\large#1\end{center}
+    \vskip 0.5em}%
+}
+\makeatother
+
+\title{Airport Management System}
+\BvrSubtitle{%
+  Final Project Report for UCS503P \\
+  \bfseries Thapar Institute of Engineering and Technology%
+}
+
+\author{
+  Ashmita Bhatia (Roll No: \texttt{1024240124}) \\
+  Mishthi Goyal (Roll No: \texttt{1024240131})
+}
+
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section{Abstract}
+\texttt{[TO FILL: Write a concise 150--250 word abstract summarizing the problem, solution, and outcomes in your own words.]}
+
+\section{System Architecture}
+The Airport Management System is built on a single shared PostgreSQL operational data layer accessed by a Node.js 22 (ESM) + Express backend, JWT-authenticated Socket.IO real-time rooms, and a React 18 + Vite + Tailwind CSS frontend.
+
+\begin{itemize}[leftmargin=0.7cm]
+  \item \textbf{Backend:} 26 Express route modules, Zod validation, \texttt{helmet}, \texttt{express-rate-limit}, startup pending-migration verification, and PostgreSQL transactions with \texttt{pg\_advisory\_xact\_lock} across 6 concurrency domains (\texttt{GATE}, \texttt{EMPLOYEE}, \texttt{RESOURCE}, \texttt{PARKING\_SLOT}, \texttt{SEAT}, \texttt{PASSENGER\_BOOKING}).
+  \item \textbf{Database:} 38 application tables managed via 20 numbered SQL migrations (\texttt{001\_initial\_schema.sql} through \texttt{020\_add\_gate\_terminal.sql}) plus \texttt{schema\_migrations}.
+  \item \textbf{Real-time:} Socket.IO server with JWT handshake authentication and rooms for \texttt{user:<id>}, \texttt{role:<role>}, \texttt{ops\_feed}, and \texttt{flight:<id>}.
+  \item \textbf{Frontend:} Role-aware React SPA supporting \texttt{passenger}, \texttt{ground\_crew}, \texttt{security}, \texttt{medical}, \texttt{ops\_manager}, and \texttt{admin} workflows.
+\end{itemize}
+
+\section{Implemented Modules}
+\begin{enumerate}[leftmargin=0.7cm]
+  \item \textbf{Ops Core (Flights, Gates, Turnaround, Resources):} Flight lifecycle state machine, cancellation cascades, advisory-locked gate and resource assignments, and server-timed turnaround checklists.
+  \item \textbf{Delays \& Cascading Recalculation:} IATA delay reason logging and downstream bleedthrough recalculation by tail number and gate.
+  \item \textbf{Booking Portal, Seat Holds \& Assistance:} Deterministic per-class fares, 10-minute advisory-locked seat holds with background expiry cleanup, mock payment confirmation, 24h web check-in, \texttt{pdfkit} + HMAC-signed QR boarding passes, priority boarding groups, and special assistance requests.
+  \item \textbf{Connecting Flights \& IRROPS Rebooking:} Hub geometry validation, per-airport MCT evaluation, automatic cascade re-evaluation, and atomic \textcurrency{}0 IRROPS rebooking.
+  \item \textbf{Baggage Management:} Staff booking lookup, bag registration (max 3 per booking, 0.1--32.0 kg), status pipeline, and \texttt{baggage\_scan} audit history.
+  \item \textbf{Parking Management:} Time-windowed lot availability, advisory-locked slot reservations, cancellation refunds, and entry/exit tracking.
+  \item \textbf{Facilities Directory:} Searchable terminal facilities with admin/ops CRUD and staff open/closed toggles.
+  \item \textbf{Security Operations:} Checkpoints, passenger screening logs, incident reporting/assignment/timeline notes, and restricted zone access verification.
+  \item \textbf{Support Chatbot \& Escalations:} Rule-based live-DB intent matching with human-agent escalation and Socket.IO chat rooms.
+  \item \textbf{Staff HR, Passenger Registry \& Emergencies:} Employee onboarding, overlap-checked shifts, attendance clock-in/out, searchable passenger registry, and role-targeted emergency declarations with audit trails.
+  \item \textbf{Operations Analytics \& Delay-Risk Scoring:} KPI summary, IATA delay reason breakdown, hourly terminal congestion forecast, and rule-based delay-risk scoring (\texttt{low}/\texttt{medium}/\texttt{high}).
+\end{enumerate}
+
+\section{Testing \& Verification}
+\begin{itemize}[leftmargin=0.7cm]
+  \item \textbf{Frontend:} Vitest + React Testing Library --- \textbf{25 test files, 227 tests passed}; Vite production build succeeded.
+  \item \textbf{Backend:} Jest + Supertest against isolated \texttt{TEST\_DATABASE\_URL} --- \textbf{39 test suites, 425 tests passed}.
+\end{itemize}
+
+\section{Screenshots \& User Walkthrough}
+\texttt{[TO FILL: Add screenshots of key passenger, staff, security, and admin/analytics workflows.]}
+
+\section{Conclusion \& Future Work}
+\texttt{[TO FILL: Summarize your learnings, limitations, and potential future improvements in your own words.]}
+
+\end{document}

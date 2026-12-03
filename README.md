@@ -1,112 +1,212 @@
 # Airport Management System — UCS503P Project
 
-This is a UCS503P Project (2026-27 ODD), built on the
-[UCS503P template](https://github.com/tiet-ucs503/ucs503p-202627odd-template).
+**Course / Project:** UCS503P Airport Management System (2026–27 ODD)  
+**Author:** Ashmita Bhatia (`1024240124`)  
+**Teammate:** Mishthi Goyal (`1024240131`)
 
-A multi-module airport operations platform (Ops Core, Booking, Baggage,
-Connecting Flights, Emergency Handling, Accessibility, Staff, Parking,
-Facilities, Security, Chatbot, Predictive Analytics, Admin Dashboard)
-built on one shared operational data layer. See `docs/week1-scope.md`
-for the full module list and tiering, and `docs/erd.md` for the schema
-diagram.
+A multi-module airport operations platform built on a single shared PostgreSQL operational data layer (`airport`, `gate`, `flight`, `passenger`, `resource`, `user`). Passengers, ground crew, security officers, medical staff, operations managers, and administrators share live state over REST APIs and authenticated Socket.IO rooms.
 
-There are 3 reports in LaTeX format, namely *a*) Project Proposal,
-*b*) Project Report Prototype Stage, and *c*) Project Report Final —
-each in their respective folders.
+- **API & Socket.IO Reference:** [docs/api.md](docs/api.md)
+- **Entity-Relationship Diagram (38 tables):** [docs/erd.md](docs/erd.md)
+- **Week-by-Week Progress:** [docs/progress/README.md](docs/progress/README.md)
+- **Engineering Journals:** [journals/1024240124-ashmita-bhatia/index.md](journals/1024240124-ashmita-bhatia/index.md) (mirrored in `docs/journals/1024240124-ashmita-bhatia/` for MkDocs)
 
-Journals are stacked under the folder `journals`, one folder per team
-member, logging the week-by-week engineering work (see `journals/`).
+---
 
-The source code is contained within the folder `code`.
+## Tech Stack
 
-The documentation is under folder `docs`.
+| Layer | Technology |
+|---|---|
+| Backend runtime & framework | Node.js 22 (ESM), Express |
+| Database | PostgreSQL (raw SQL via `pg`, numbered migrations `001`–`020`) |
+| Real-time | Socket.IO (JWT-authenticated WebSocket rooms) |
+| Frontend | React 18, Vite, Tailwind CSS, React Router v6 |
+| Validation & security | Zod, JWT (`jsonwebtoken`), `bcryptjs`, `helmet`, `express-rate-limit` |
+| Documents & QR | `pdfkit` (boarding pass PDF), `qrcode` + HMAC-SHA256 verification |
+| Testing | Jest + Supertest (backend), Vitest + React Testing Library + jsdom (frontend) |
 
-## Repo structure
+---
 
-```
+## Folder Layout
+
+```text
 .
 ├── code/
-│   ├── backend/          Express API (JWT auth, WebSockets, all module routes)
-│   ├── frontend/         React (Vite) app — passenger + admin views
-│   └── db/schema.sql     Full Postgres schema, all 15 modules
-├── docs/                 Scope doc + ERD + mkdocs site
-├── journals/             Per-member weekly engineering journals
-├── project-proposal/
+│   ├── backend/
+│   │   ├── migrations/       # Numbered SQL migrations (001_initial_schema.sql .. 020_add_gate_terminal.sql)
+│   │   ├── scripts/          # migrate.js, seed.js, dbReset.js, checkSecrets.js
+│   │   ├── src/
+│   │   │   ├── constants/    # Roles, state machines, advisory lock domains, baggage/assistance enums
+│   │   │   ├── db/           # PostgreSQL pool & pending-migration checker
+│   │   │   ├── middleware/   # JWT auth, role guards, Zod request validation
+│   │   │   ├── routes/       # 26 Express route modules
+│   │   │   ├── services/     # Transactional business logic, cascades, analytics, chat, QR
+│   │   │   └── utils/        # Password hashing, helpers
+│   │   └── tests/            # Jest + Supertest integration & concurrency tests
+│   └── frontend/
+│       └── src/
+│           ├── components/   # Shared UI, booking components, chat widget, layout guards
+│           ├── context/      # AuthContext, SocketContext
+│           ├── pages/        # Passenger, Staff, Security, Admin, Analytics, and Verify views
+│           └── utils/        # Formatting, navigation, validation helpers + Vitest unit tests
+├── docs/                     # MkDocs documentation site (ERD, API, progress, journals)
+├── journals/                 # Weekly engineering journals (Ashmita Bhatia, 1024240124)
+├── project-proposal/         # LaTeX project proposal
 ├── project-report-prototype-stage/
 └── project-report-final/
 ```
 
-## Local setup
+---
 
-### 1. Database
+## Prerequisites
+
+- **Node.js 22+** and **npm**
+- **PostgreSQL 14+** running locally (or accessible via connection string)
+
+---
+
+## Local Setup & Running
+
+### 1. Environment Files
+
+Copy the example environment files and fill in your local credentials (never commit real secrets or `.env` files):
+
+**Linux / macOS:**
+```bash
+cp code/backend/.env.example code/backend/.env
+cp code/frontend/.env.example code/frontend/.env
+```
+
+**Windows (PowerShell):**
+```powershell
+Copy-Item code\backend\.env.example code\backend\.env
+Copy-Item code\frontend\.env.example code\frontend\.env
+```
+
+In `code/backend/.env`, set:
+- `DATABASE_URL` (e.g. `postgres://postgres:password@localhost:5432/airport_db`)
+- `TEST_DATABASE_URL` (separate test database, **must end with `_test`**, e.g. `postgres://postgres:password@localhost:5432/airport_test`)
+- `JWT_SECRET` and `QR_SIGNING_SECRET` (non-default secrets required in production)
+- `FRONTEND_URL=http://localhost:5173` and `PUBLIC_BASE_URL=http://localhost:5173`
+
+### 2. Create Databases
+
+Create both the development database and the separate test database:
+
+**Linux / macOS:**
 ```bash
 createdb airport_db
-psql -d airport_db -f code/db/schema.sql
+createdb airport_test
 ```
 
-### 2. Backend
+**Windows (PowerShell):**
+```powershell
+psql -U postgres -c "CREATE DATABASE airport_db;"
+psql -U postgres -c "CREATE DATABASE airport_test;"
+```
+
+### 3. Install Dependencies, Migrate, and Seed
+
 ```bash
 cd code/backend
-cp .env.example .env    # fill in your local Postgres credentials
 npm install
-npm run dev              # http://localhost:4000
+npm run migrate
+npm run seed
 ```
-Check it worked: `curl http://localhost:4000/health`
 
-### 3. Frontend
+> **Startup Migration Guard:** The backend server checks `schema_migrations` on startup and **refuses to start while any migrations are pending** (`Database is out of date. Run: npm run migrate`).
+
+#### Resetting the Local Dev Database (`db:reset`)
+
+To drop, recreate, migrate, and re-seed your local development database in one command:
+
+```bash
+cd code/backend
+npm run db:reset -- --yes
+```
+
+`scripts/dbReset.js` enforces strict safety checks and will abort if:
+- `NODE_ENV === 'production'`
+- The `--yes` confirmation flag is omitted
+- The target database name in `DATABASE_URL` ends with `_test`
+- The database host is not `localhost` or `127.0.0.1`
+
+### 4. Start Backend & Frontend
+
+**Terminal 1 — Backend (http://localhost:4000):**
+```bash
+cd code/backend
+npm run dev
+```
+Verify with `curl http://localhost:4000/health` (expect `"status": "ok"` and `"db": { "connected": true }`).
+
+**Terminal 2 — Frontend (http://localhost:5173):**
 ```bash
 cd code/frontend
-cp .env.example .env    # VITE_API_URL, defaults to localhost:4000
 npm install
-npm run dev              # http://localhost:5173
+npm run dev
 ```
-Open the URL — you should see the API status card with `db.connected: true`.
 
-## Deploying
+### 5. Running Tests & Production Build
 
-This needs to be done from your own GitHub/Render/Vercel accounts —
-push this repo to GitHub first, then:
+Backend tests run against `TEST_DATABASE_URL` (a separate database whose name must end with `_test` so dev data is untouched):
 
-**Database (Render / Neon / Supabase — any managed Postgres):**
-1. Create a new Postgres instance, copy its connection string.
-2. Run `psql "<connection string>" -f code/db/schema.sql` to apply the schema.
+```bash
+# Backend tests (Jest + Supertest)
+cd code/backend
+npm test
 
-**Backend (Render or Railway):**
-1. New Web Service → point at your GitHub repo, root directory `code/backend/`.
-2. Build command: `npm install`. Start command: `npm start`.
-3. Set env vars from `code/backend/.env.example` — use the managed DB's
-   connection string for `DATABASE_URL`, and set `FRONTEND_URL` once you
-   know your Vercel URL (step below).
-4. Deploy, then confirm `https://<your-backend-url>/health` returns JSON
-   with `db.connected: true`.
-
-**Frontend (Vercel):**
-1. New Project → point at the same repo, root directory `code/frontend/`.
-2. Framework preset: Vite. Build command `npm run build`, output `dist`.
-3. Env var: `VITE_API_URL=https://<your-backend-url>`.
-4. Deploy, then open the URL and confirm the health card renders.
-
-## Progress
-
-- **Week 1**: scope finalized (12+ modules), full ERD, complete Postgres
-  schema, backend/frontend skeleton with a live `/health` check.
-- **Week 2**: JWT auth (roles: passenger, ground_crew, security,
-  medical, ops_manager, admin), Staff & Employee Management (records,
-  shift scheduling with conflict prevention, attendance), role-aware
-  frontend dashboard.
-
-## Docs
-
-As of now, the `docs` is just an organised collection of markdown
-(`md`) files. But the build procedure is using
-[`mkdocs`](https://www.mkdocs.org/) backend. As a result, any commit
-into the `master` branch of the github repository would result in
-CI/CD based build and deployment of the documentation including the
-journals.
-
-For a local DEV-version of the docs for viewing and testing, install
-the local env and issue the following command:
-
-``` shell
-make docs
+# Frontend tests & production build (Vitest + Vite)
+cd code/frontend
+npm test && npm run build
 ```
+
+---
+
+## Roles & Demo Accounts
+
+> **Demo data only; never use in production.**
+
+The system defines 6 roles (`passenger`, `ground_crew`, `security`, `medical`, `ops_manager`, `admin`). Running `npm run seed` creates the following demo accounts in `code/backend/scripts/seed.js`:
+
+| Role | Name | Email | Password |
+|---|---|---|---|
+| `passenger` | Priya Sharma | `passenger@meridian.com` | `passenger123` |
+| `ground_crew` | Ramesh Kumar | `staff@meridian.com` | `staff123` |
+| `security` | Vikram Singh | `security@meridian.com` | `security123` |
+| `medical` | Dr. Neha Patel | `medical@meridian.com` | `medical123` |
+| `ops_manager` | Ananya Roy | `ops@meridian.com` | `opsmanager123` |
+| `admin` | System Admin | `admin@meridian.com` | `admin123` |
+
+---
+
+## Modules & Features (from Current Code)
+
+1. **Flights & Gates (`flights.js`, `gates.js`, `airports.js`, `aircraftTypes.js`, `tracking.js`):**
+   Flight creation pre-generates aircraft-accurate seats inside a transaction; enforces an explicit status state machine (`scheduled` → `boarding`/`delayed`/`cancelled` → `departed`/`in_air`/`diverted`/`landed`), releases gates/resources and refunds active bookings on cancellation, and supports advisory-locked gate reassignment and terminal/size-class compatibility checks.
+2. **Delays & Cascading Recalculation (`flights.js`, `delayCascadeService.js`):**
+   Logs IATA delay reason codes (`WX`, `TECH`, `ATC`, `LATE_INBOUND`, `GROUND`, `SEC`, `CREW`), advances `estimated_departure`/`estimated_arrival`, and cascades bleedthrough delays forward to downstream flights sharing the same `tail_number` or `gate_id` within the turnaround window, emitting `flight:delayed` and `delay:cascade` events.
+3. **Bookings, Seat Holds & Assistance (`bookings.js`, `bookingService.js`):**
+   Flight search with per-class deterministic fares, full seat map, 10-minute timed seat holds protected by `pg_advisory_xact_lock` (domains `SEAT` and `PASSENGER_BOOKING`) with background expiry cleanup, mock payment confirmation (`mock_card`), web check-in (24h window + optional seat swap), 2h passenger cancellation with refund, no-show flagging, and priority boarding groups (Group 1 for Business/First or active assistance requests; Group 2 otherwise).
+4. **Boarding Pass & QR Verification (`bookings.js`, `verify.js`, `gate.js`):**
+   Generates JSON + QR data URLs and streamed `pdfkit` PDF boarding passes with HMAC-SHA256 signed verification URLs, a public `GET /verify/:ref` check, and staff gate boarding (`POST /gate/board`).
+5. **Connecting Flights & IRROPS Rebooking (`connections.js`, `connectionService.js`):**
+   Links inbound/outbound legs with route geometry validation (`inbound.dest_id === outbound.origin_id`), per-airport Minimum Connection Times (e.g., DEL 60m, BOM 45m, BLR 40m), automatic re-evaluation on inbound delays (`on_track` / `at_risk` / `missed`), alternative flight search, and atomic ₹0 IRROPS rebooking with advisory seat locks.
+6. **Turnaround & Ground Resources (`turnaround.js`, `resources.js`, `resourceAssignments.js`):**
+   Per-aircraft-size turnaround checklists with server-authoritative `started_at`, `completed_at`, and `actual_duration_seconds`, plus advisory-locked ground resource assignments (`fuel_truck`, `baggage_cart`, `crew`, `catering_truck`, `pushback_tug`).
+7. **Baggage Handling (`baggage.js`, `bookings.js`, `baggageService.js`):**
+   Staff booking lookup, up to 3 bags per booking (0.1–32.0 kg), unique tag generation, state machine (`checked_in` → `loaded` → `in_transit` → `arrived`, or `lost`), scan audit history (`baggage_scan`), and live `baggage_updated` Socket.IO broadcasts.
+8. **Parking (`parking.js`, `parkingService.js`):**
+   Lot availability with time-windowed overlap checks and cost estimates, concurrency-safe slot reservation (`pg_advisory_xact_lock` domain `PARKING_SLOT`), cancellation with refund, and admin/ops gate entry/exit tracking.
+9. **Facilities Directory (`facilities.js`):**
+   Searchable airport facilities directory (`lounge`, `restaurant`, `shop`, `restroom`, `prayer_room`, `charging_station`) with admin/ops CRUD and staff operational status updates (`open`, `closed`).
+10. **Security (`security.js`):**
+    Checkpoint management, passenger screening logs via booking reference lookup, security incident reporting/assignment/notes/lifecycle (`open` → `investigating` → `resolved`/`closed`), and restricted zone access verification (`security_incident_update`, `restricted_zone`, `restricted_zone_access`).
+11. **Support Chatbot & Staff Escalation (`chat.js`, `chatService.js`):**
+    Rule-based intent matching over live DB data (flight status, gate, baggage, booking, connections, facilities, parking) with human-agent escalation (`escalated` → `assigned` → `closed`), staff claim/reply endpoints, and Socket.IO chat rooms.
+12. **Passengers Registry & Staff HR (`passengers.js`, `employees.js`, `shifts.js`, `attendance.js`):**
+    Admin/ops passenger account directory with search, pagination, and booking history; employee onboarding, overlap-checked shift scheduling, attendance clock-in/clock-out, and email-code password change (`auth.js`).
+13. **Emergencies (`emergencies.js`):**
+    Role-targeted emergency declaration (`medical`, `security`, `weather`, `technical`, `fire`), acknowledgement tracking, audit notes (`emergency_audit`), and role-gated resolution.
+14. **Analytics & Delay-Risk Predictions (`analytics.js`, `predictions.js`, `analyticsService.js`):**
+    Operations KPI summary (total flights, on-time %, avg delay, active emergencies, turnaround avg), IATA delay reason breakdown, daily delay trend, terminal congestion forecast, and **rule-based** delay-risk scoring (`low` / `medium` / `high` based on historical route/carrier/turnaround/gate factors — labelled heuristic/rule-based, not an ML model).

@@ -1,75 +1,89 @@
-﻿![Tiet Logo](assets/tiet-logo.svg){ .tiet-logo }
+![Tiet Logo](assets/tiet-logo.svg){ .tiet-logo }
 
 **UCS503: Software Engineering (Project)**  
 **TIET Patiala**
 
 # Airport Management System
 
-**Author(s)**:
+**Author:** Ashmita Bhatia (`1024240124`)  
+**Teammate:** Mishthi Goyal (`1024240131`)
 
-`(TODO)` Your Name `<your-email -at- thapar -dot- edu>`
+A multi-module airport operations platform built on one shared PostgreSQL operational data layer (`airport`, `gate`, `flight`, `passenger`, `resource`, `user`). It serves passengers, ground crew, security officers, medical staff, operations managers, and administrators through REST APIs and authenticated Socket.IO real-time rooms.
 
-A multi-module airport operations platform — Ops Core, Booking, Baggage,
-Connecting Flights, Emergency Handling, Accessibility, Staff & Employee
-Management, Parking, Facilities, Security, a Support Chatbot, Predictive
-Analytics, and an Admin Dashboard — all built on one shared operational
-data layer (Airport, Gate, Flight, Passenger, Resource, User). See
-[Week 1 scope](week1-scope.md) for the full module list and tiering, and
-[ERD](erd.md) for the schema diagram.
+- [API & Socket.IO Reference](api.md)
+- [Entity-Relationship Diagram (38 tables)](erd.md)
+- [Week-by-Week Progress](progress/README.md)
+- [Engineering Journals](journals/1024240124-ashmita-bhatia/index.md)
 
-## Tech stack
+## Tech Stack
 
 | Layer | Choice |
 |---|---|
-| Backend | Node.js + Express |
-| Database | PostgreSQL |
-| Real-time | Socket.IO (WebSockets) |
-| Frontend | React (Vite) |
-| Auth | JWT, roles: `passenger`, `ground_crew`, `security`, `medical`, `ops_manager`, `admin` |
-| Testing | Jest (backend), React Testing Library (frontend) |
-| Deployment | Backend → Render/Railway, Frontend → Vercel, DB → managed Postgres |
+| Backend | Node.js 22 (ESM) + Express |
+| Database | PostgreSQL (numbered SQL migrations `001`–`020`) |
+| Real-time | Socket.IO (JWT-authenticated WebSockets) |
+| Frontend | React 18, Vite, Tailwind CSS, React Router v6 |
+| Auth & Validation | JWT, `bcryptjs`, Zod, `helmet`, `express-rate-limit` |
+| Testing | Jest + Supertest (backend), Vitest + React Testing Library (frontend) |
 
-## Installation
+## Installation & Setup
 
-### 1. Database
-``` shell
+### 1. Environment Files
+
+Copy the example files (never commit `.env` or real secrets):
+
+- Linux/macOS: `cp code/backend/.env.example code/backend/.env` and `cp code/frontend/.env.example code/frontend/.env`
+- Windows PowerShell: `Copy-Item code\backend\.env.example code\backend\.env` and `Copy-Item code\frontend\.env.example code\frontend\.env`
+
+Configure `DATABASE_URL` (dev) and `TEST_DATABASE_URL` (separate test DB ending in `_test`).
+
+### 2. Databases, Migrations & Seed
+
+```bash
+# Create both dev and test databases
 createdb airport_db
-psql -d airport_db -f code/db/schema.sql
-```
+createdb airport_test
 
-### 2. Backend
-``` shell
+# Install backend dependencies, run migrations, and seed demo data
 cd code/backend
-cp .env.example .env    # fill in your local Postgres credentials
 npm install
-npm run dev              # http://localhost:4000
+npm run migrate
+npm run seed
 ```
-Check it worked: `curl http://localhost:4000/health`
 
-### 3. Frontend
-``` shell
+> The backend server verifies `schema_migrations` on startup and **refuses to start while migrations are pending**.  
+> To reset a local dev database safely: `npm run db:reset -- --yes` (blocked in `production`, blocked on `_test` DBs, and blocked on non-local hosts).
+
+### 3. Run & Test
+
+```bash
+# Terminal 1 — Backend (http://localhost:4000)
+cd code/backend
+npm run dev
+
+# Terminal 2 — Frontend (http://localhost:5173)
 cd code/frontend
-cp .env.example .env    # VITE_API_URL, defaults to localhost:4000
 npm install
-npm run dev              # http://localhost:5173
+npm run dev
 ```
 
-## Usage
+Run verification suites:
+- Backend: `cd code/backend && npm test`
+- Frontend: `cd code/frontend && npm test && npm run build`
 
-Open the frontend URL — you should see the API status card with
-`db.connected: true`. Register a passenger account, then promote it to
-`admin` directly in the database (see `code/backend/src/routes/auth.js`
-for why there's no public admin-creation route) to explore the Staff
-Management, shift scheduling, and attendance panels.
+## Roles & Demo Accounts
 
-## Progress so far
+> **Demo data only; never use in production.**
 
-- **Week 1** — scope finalized across 15 modules (tiered by engineering
-  depth), full ERD, complete Postgres schema, backend/frontend skeleton
-  with a live `/health` check.
-- **Week 2** — JWT auth (register/login/me), Staff & Employee Management
-  (records, shift scheduling with overlap-conflict rejection, unit
-  tested), Attendance clock-in/clock-out, and role-aware frontend
-  (login/register pages, dashboard with passenger/staff/admin views).
+| Role | Email | Password |
+|---|---|---|
+| `passenger` | `passenger@meridian.com` | `passenger123` |
+| `ground_crew` | `staff@meridian.com` | `staff123` |
+| `security` | `security@meridian.com` | `security123` |
+| `medical` | `medical@meridian.com` | `medical123` |
+| `ops_manager` | `ops@meridian.com` | `opsmanager123` |
+| `admin` | `admin@meridian.com` | `admin123` |
 
-See the [journals](../journals/) for the week-by-week engineering log.
+## Progress Summary
+
+Weeks 1–9 are complete and Week 10 (documentation, polish, and final report preparation) is in progress. See [Week-by-Week Progress](progress/README.md) and [Engineering Journals](journals/1024240124-ashmita-bhatia/index.md) for details.

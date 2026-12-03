@@ -1,5 +1,7 @@
 # Baseline Audit Report (Task 0)
 
+> **Historical Note:** This is a historical audit captured on **2026-11-22** (branch `ui-fixes`, commit `51b952f`) prior to Weeks 7–10 development. For current progress, see [progress/README.md](README.md).
+
 **Date:** 2026-11-22  
 **Branch:** `ui-fixes` (branched from `week6-connections`, commit `51b952f`)  
 **Scope:** Verification and codebase baseline audit (no application code changes)
