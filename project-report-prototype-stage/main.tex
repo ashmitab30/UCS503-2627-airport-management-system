@@ -1,0 +1,65 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{titling}
+
+\pretitle{\begin{center}\bfseries\fontsize{18bp}{18bp}\selectfont}
+\makeatletter
+\newcommand{\BvrSubtitle}[1]{%
+  \posttitle{%
+    \par\end{center}
+    \begin{center}\large#1\end{center}
+    \vskip 0.5em}%
+}
+\makeatother
+
+\title{Airport Management System}
+\BvrSubtitle{%
+  Prototype Stage Report for UCS503P \\
+  \bfseries Thapar Institute of Engineering and Technology%
+}
+
+\author{
+  Ashmita Bhatia (Roll No: \texttt{1024240124}) \\
+  Mishthi Goyal (Roll No: \texttt{1024240131})
+}
+
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section{Executive Summary}
+\texttt{[TO FILL: Summarize your prototype milestone goals and key takeaways in your own words.]}
+
+\section{System Architecture (Prototype Stage)}
+The prototype implements a unified operational core in PostgreSQL shared across all modules, exposed via a Node.js 22 (ESM) + Express REST API, JWT-authenticated Socket.IO rooms, and a React 18 + Vite + Tailwind CSS frontend.
+
+\begin{itemize}[leftmargin=0.7cm]
+  \item \textbf{Backend:} Express API with \texttt{helmet}, \texttt{express-rate-limit}, Zod request validation, and PostgreSQL transactions using \texttt{pg\_advisory\_xact\_lock} for concurrency safety across gates, employees, resources, seats, and passenger bookings.
+  \item \textbf{Real-time:} Authenticated Socket.IO server (\texttt{user:<id>}, \texttt{role:<role>}, \texttt{ops\_feed}, and \texttt{flight:<id>} rooms).
+  \item \textbf{Frontend:} Role-aware React SPA with dedicated passenger, staff, and admin/ops routes.
+\end{itemize}
+
+\section{Modules Implemented at Prototype Stage (Weeks 1--6)}
+\begin{enumerate}[leftmargin=0.7cm]
+  \item \textbf{Auth \& Staff HR (Week 2):} JWT authentication (\texttt{passenger}, \texttt{ground\_crew}, \texttt{security}, \texttt{medical}, \texttt{ops\_manager}, \texttt{admin}), employee management, overlap-checked shift scheduling, and attendance clock-in/clock-out.
+  \item \textbf{Ops Core (Week 3 \& Step 0):} Airports, aircraft types, size-compatible gate assignment, flight status state machine with cancellation cascades, turnaround checklists, and ground resource allocation.
+  \item \textbf{Booking Portal (Week 4):} Deterministic per-class fares, 10-minute advisory-locked seat holds, mock payment confirmation, 24h web check-in, \texttt{pdfkit} + QR boarding passes, and 2h passenger cancellation refunds.
+  \item \textbf{Delays \& WebSockets (Week 5):} IATA delay codes, turnaround timestamps, downstream bleedthrough delay cascade, and authenticated Socket.IO updates.
+  \item \textbf{Connecting Flights \& IRROPS (Week 6):} Per-airport Minimum Connection Times (DEL 60m, BOM 45m, BLR 40m), automatic connection re-evaluation on inbound delays, and atomic \textcurrency{}0 IRROPS rebooking.
+\end{enumerate}
+
+\section{Schema Overview (Prototype Stage)}
+At the prototype stage (migrations \texttt{001\_initial\_schema.sql} through \texttt{006\_week6\_airport\_mcts.sql}), the shared PostgreSQL schema covered flights, gates, seats, bookings, payments, connections, delays, turnaround checklists, staff HR, emergencies, and initial Tier-2 tables.
+
+\section{Prototype Screenshots}
+\texttt{[TO FILL: Insert screenshots of Flight Search, Seat Map, My Flights / Connections, and Staff/Admin Dashboards.]}
+
+\section{Testing \& Verification}
+\texttt{[TO FILL: Add your prototype-stage observations and any manual QA notes.]}
+
+\end{document}
