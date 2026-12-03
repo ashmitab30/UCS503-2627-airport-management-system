@@ -53,7 +53,7 @@ export default function FlightSearchResults({ flights, origin, destination, seat
         </span>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      <div className="grid grid-cols-1 2xl:grid-cols-2 gap-4 items-start">
         {visibleFlights.map((f) => {
           const priceCents = fareCents(f, seatClass);
           const duration = durationLabel(f.scheduled_departure, f.scheduled_arrival);

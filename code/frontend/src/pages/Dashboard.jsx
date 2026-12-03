@@ -8,6 +8,7 @@ import { TurnaroundBoard } from './OpsCore.jsx';
 import AssistanceQueue from './AssistanceQueue.jsx';
 import EmergencyBoard from './EmergencyBoard.jsx';
 import SiteHeader from './SiteHeader.jsx';
+import PageContainer from '../components/common/PageContainer.jsx';
 import AirportSelect from '../components/common/AirportSelect.jsx';
 import DatePicker from '../components/common/DatePicker.jsx';
 import { formatDate, formatTime, formatDateTime, dayOffsetLabel } from '../utils/format.js';
@@ -168,7 +169,7 @@ export default function Dashboard() {
       )}
 
       {/* Main Content Area */}
-      <main style={{ flex: 1, maxWidth: 1360, width: '100%', margin: '0 auto', padding: '2rem 1.5rem 4rem' }}>
+      <PageContainer>
 
         {/* ============================================================== */}
         {/* PASSENGER VIEW                                                 */}
@@ -189,7 +190,7 @@ export default function Dashboard() {
 
             {/* Quick Flight Search Bar */}
             <div className="flight-search-bar">
-              <form onSubmit={handleQuickSearch} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr)) 50px repeat(auto-fit, minmax(200px, 1fr)) minmax(160px, 180px)', gap: '12px', alignItems: 'center' }}>
+              <form onSubmit={handleQuickSearch} className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[1fr_50px_1fr_1fr_minmax(160px,180px)] gap-3 items-center">
                 <div className="search-field-module">
                   <span className="field-sublabel">
                     <span className="material-symbols-outlined" style={{ fontSize: '15px', color: 'var(--color-primary)' }}>flight_takeoff</span>
@@ -287,7 +288,7 @@ export default function Dashboard() {
             </div>
 
             {/* Split Visual Deck */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '24px', alignItems: 'stretch' }}>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
               {/* Left Hero Card */}
               <div className="aero-hero-light" style={{ minHeight: '380px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
                 <div className="map-dots-ambient" />
@@ -583,7 +584,7 @@ export default function Dashboard() {
           </div>
         )}
 
-      </main>
+      </PageContainer>
     </div>
   );
 }

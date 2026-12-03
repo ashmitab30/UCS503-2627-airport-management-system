@@ -10,6 +10,7 @@
 import { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import SiteHeader from './SiteHeader.jsx';
+import PageContainer from '../components/common/PageContainer.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useSocket } from '../context/SocketContext.jsx';
 import { apiFetch } from '../api/client.js';
@@ -279,22 +280,24 @@ export default function BookFlight() {
         </div>
       </div>
 
-      <main style={{ maxWidth: 1200, width: '100%', margin: '-40px auto 4rem', padding: '0 24px', flex: 1, position: 'relative', zIndex: 10 }}>
+      <PageContainer>
 
         {/* Step 1 — always visible search bar */}
-        <FlightSearchFilters
-          origin={origin}
-          destination={destination}
-          date={date}
-          seatClass={seatClass}
-          loading={loading}
-          onOriginChange={setOrigin}
-          onDestinationChange={setDestination}
-          onDateChange={setDate}
-          onClassChange={setSeatClass}
-          onSwap={handleSwap}
-          onSubmit={handleSearch}
-        />
+        <div className="-mt-[72px] relative z-10">
+          <FlightSearchFilters
+            origin={origin}
+            destination={destination}
+            date={date}
+            seatClass={seatClass}
+            loading={loading}
+            onOriginChange={setOrigin}
+            onDestinationChange={setDestination}
+            onDateChange={setDate}
+            onClassChange={setSeatClass}
+            onSwap={handleSwap}
+            onSubmit={handleSearch}
+          />
+        </div>
 
         {error && (
           <div
@@ -422,7 +425,7 @@ export default function BookFlight() {
           <BookingConfirmation booking={confirmedBooking} />
         )}
 
-      </main>
+      </PageContainer>
     </div>
   );
 }
