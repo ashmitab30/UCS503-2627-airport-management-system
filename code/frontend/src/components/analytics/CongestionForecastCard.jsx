@@ -24,10 +24,13 @@ export default function CongestionForecastCard({
   const { hours: hourCols, rows } = groupCongestionByTerminal(data?.buckets || []);
   const lowMax = data?.thresholds?.low_max ?? 3;
   const mediumMax = data?.thresholds?.medium_max ?? 6;
+  const hasAnyMovements = rows.some((row) =>
+    row.buckets.some((b) => b && (b.total_movements ?? 0) > 0)
+  );
 
   return (
     <div
-      className="bg-surface-container-lowest p-space-lg rounded-card shadow-card flex flex-col justify-between min-w-0"
+      className="bg-surface-container-lowest p-space-lg rounded-card shadow-card flex flex-col gap-space-lg min-w-0"
       role="region"
       aria-label="Terminal congestion forecast"
     >
@@ -159,11 +162,16 @@ export default function CongestionForecastCard({
                 </div>
               ))}
             </div>
+            {!hasAnyMovements && (
+              <p className="mt-space-sm mb-0 font-body-sm text-body-sm text-on-surface-variant">
+                No scheduled movements in the next {hours} hours.
+              </p>
+            )}
           </div>
         )}
       </div>
 
-      <div className="mt-space-lg pt-space-xs flex flex-col gap-2">
+      <div className="pt-space-xs flex flex-col gap-2">
         <div className="flex items-center gap-space-md flex-wrap">
           <span className="flex items-center gap-1.5 font-label-sm text-label-sm text-success-text">
             <span className="w-2.5 h-2.5 rounded-full bg-success" />

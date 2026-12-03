@@ -88,7 +88,7 @@ export function formatDeltaBadge(delta, { higherIsBetter = true, unit = '' } = {
   if (delta === null || delta === undefined || Number.isNaN(Number(delta))) {
     return {
       hasValue: false,
-      text: 'No comparison data',
+      text: 'No prior data',
       direction: null,
       tone: 'none',
     };

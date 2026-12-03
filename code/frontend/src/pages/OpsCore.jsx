@@ -129,7 +129,7 @@ export function ReferenceData({ token, airports, aircraftTypes, onChange }) {
 // Gate management: create + list, grouped by airport.
 // ---------------------------------------------------------------------
 export function GateManager({ token, airports, gates, onChange }) {
-  const [form, setForm] = useState({ airport_id: '', code: '', size_class: 'medium' });
+  const [form, setForm] = useState({ airport_id: '', code: '', size_class: 'medium', terminal: '' });
   const [error, setError] = useState(null);
 
   async function handleSubmit(e) {
@@ -138,9 +138,13 @@ export function GateManager({ token, airports, gates, onChange }) {
     try {
       await apiFetch('/gates', {
         method: 'POST', token,
-        body: { ...form, airport_id: Number(form.airport_id) },
+        body: {
+          ...form,
+          airport_id: Number(form.airport_id),
+          terminal: form.terminal.trim() || undefined,
+        },
       });
-      setForm({ airport_id: form.airport_id, code: '', size_class: 'medium' });
+      setForm({ airport_id: form.airport_id, code: '', size_class: 'medium', terminal: '' });
       onChange();
     } catch (err) { setError(err.message); }
   }
@@ -163,6 +167,11 @@ export function GateManager({ token, airports, gates, onChange }) {
             onChange={(e) => setForm({ ...form, code: e.target.value })} required />
         </label>
         <label style={styles.label}>
+          Terminal
+          <input style={styles.input} placeholder="e.g. T1 (optional)" maxLength={20} value={form.terminal}
+            onChange={(e) => setForm({ ...form, terminal: e.target.value })} />
+        </label>
+        <label style={styles.label}>
           Size class
           <select style={styles.select} value={form.size_class}
             onChange={(e) => setForm({ ...form, size_class: e.target.value })}>
@@ -176,7 +185,7 @@ export function GateManager({ token, airports, gates, onChange }) {
         <thead>
           <tr>
             <th style={styles.th}>Airport</th><th style={styles.th}>Code</th>
-            <th style={styles.th}>Size</th><th style={styles.th}>Status</th>
+            <th style={styles.th}>Terminal</th><th style={styles.th}>Size</th><th style={styles.th}>Status</th>
           </tr>
         </thead>
         <tbody>
@@ -186,6 +195,7 @@ export function GateManager({ token, airports, gates, onChange }) {
               <tr key={g.id}>
                 <td style={styles.td}>{airport?.code || g.airport_id}</td>
                 <td style={styles.td}>{g.code}</td>
+                <td style={styles.td}>{g.terminal || 'Unassigned'}</td>
                 <td style={styles.td}>{g.size_class}</td>
                 <td style={styles.td}>{g.status}</td>
               </tr>

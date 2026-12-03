@@ -25,22 +25,21 @@ function getDeltaPillClasses(tone) {
 function KpiTile({ label, value, unit, deltaInfo, footnote }) {
   return (
     <div className="bg-surface-container-lowest p-space-lg rounded-card shadow-card flex flex-col justify-between min-w-0">
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex flex-col min-w-0">
-          <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
-            {label}
-          </span>
-          <span className="font-headline-lg text-headline-lg text-on-surface mt-space-xs tabular-nums">
-            {value}
-            {unit && value !== '—' && (
-              <span className="font-body-md text-body-md text-on-surface-variant ml-1 font-normal">
-                {unit}
-              </span>
-            )}
-          </span>
-        </div>
+      <div className="flex flex-col items-start min-w-0">
+        <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider break-words">
+          {label}
+        </span>
+        <span className="font-headline-lg text-headline-lg text-on-surface mt-space-xs tabular-nums">
+          {value}
+          {unit && value !== '—' && (
+            <span className="font-body-md text-body-md text-on-surface-variant ml-1 font-normal">
+              {unit}
+            </span>
+          )}
+        </span>
         <span
-          className={`inline-flex items-center gap-0.5 px-2.5 py-1 rounded-full font-label-sm text-label-sm font-semibold shrink-0 tabular-nums ${getDeltaPillClasses(deltaInfo.tone)}`}
+          title={!deltaInfo.hasValue ? 'No earlier period available to compare' : undefined}
+          className={`mt-space-xs inline-flex items-center gap-0.5 px-2.5 py-1 rounded-full font-label-sm text-label-sm font-semibold max-w-full tabular-nums ${getDeltaPillClasses(deltaInfo.tone)}`}
         >
           {deltaInfo.direction === 'up' && (
             <span className="material-symbols-outlined text-[14px]" aria-hidden="true">

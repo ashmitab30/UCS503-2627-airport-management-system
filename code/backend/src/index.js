@@ -104,63 +104,45 @@ app.use('/auth/login', authLimiter);
 app.use('/auth/register', authLimiter);
 app.use('/auth/change-password', authLimiter);
 
-app.use('/health', healthRouter);
-app.use('/auth', authRouter);
-app.use('/employees', employeesRouter);
-app.use('/shifts', shiftsRouter);
-app.use('/attendance', attendanceRouter);
-app.use('/airports', airportsRouter);
-app.use('/aircraft-types', aircraftTypesRouter);
-app.use('/gates', gatesRouter);
-app.use('/flights', flightsRouter);
-app.use('/turnaround', turnaroundRouter);
-app.use('/resources', resourcesRouter);
-app.use('/resource-assignments', resourceAssignmentsRouter);
-app.use('/bookings', bookingsRouter);
-app.use('/passengers', passengersRouter);
-app.use('/emergencies', emergenciesRouter);
-app.use('/tracking', trackingRouter);
-app.use('/connections', connectionsRouter);
-app.use('/verify', verifyRouter);
-app.use('/gate', gateRouter);
-app.use('/baggage', baggageRouter);
-app.use('/parking', parkingRouter);
-app.use('/security', securityRouter);
-app.use('/facilities', facilitiesRouter);
-app.use('/chat', chatRouter);
-app.use('/analytics', analyticsRouter);
-app.use('/predictions', predictionsRouter);
+const mountedModules = [
+  ['health', healthRouter],
+  ['auth', authRouter],
+  ['employees', employeesRouter],
+  ['shifts', shiftsRouter],
+  ['attendance', attendanceRouter],
+  ['airports', airportsRouter],
+  ['aircraft-types', aircraftTypesRouter],
+  ['gates', gatesRouter],
+  ['flights', flightsRouter],
+  ['turnaround', turnaroundRouter],
+  ['resources', resourcesRouter],
+  ['resource-assignments', resourceAssignmentsRouter],
+  ['bookings', bookingsRouter],
+  ['passengers', passengersRouter],
+  ['emergencies', emergenciesRouter],
+  ['tracking', trackingRouter],
+  ['connections', connectionsRouter],
+  ['verify', verifyRouter],
+  ['gate', gateRouter],
+  ['baggage', baggageRouter],
+  ['parking', parkingRouter],
+  ['security', securityRouter],
+  ['facilities', facilitiesRouter],
+  ['chat', chatRouter],
+  ['analytics', analyticsRouter],
+  ['predictions', predictionsRouter],
+];
+
+for (const [name, router] of mountedModules) {
+  app.use(`/${name}`, router);
+}
 
 app.get('/', (req, res) => {
   res.json({
     message: 'Airport Management System API',
     status: 'operational',
     version: pkg.version,
-    modules: [
-      'health',
-      'auth',
-      'employees',
-      'shifts',
-      'attendance',
-      'airports',
-      'aircraft-types',
-      'gates',
-      'flights',
-      'turnaround',
-      'resources',
-      'resource-assignments',
-      'bookings',
-      'emergencies',
-      'tracking',
-      'connections',
-      'verify',
-      'gate',
-      'baggage',
-      'parking',
-      'security',
-      'facilities',
-      'chat',
-    ],
+    modules: mountedModules.map(([name]) => name),
   });
 });
 
