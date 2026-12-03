@@ -48,6 +48,8 @@ export default function AdminFacilities() {
     location_terminal: '',
     location_gate_proximity: '',
     status: 'open',
+    description: '',
+    opening_hours: '',
   });
   const [formErrors, setFormErrors] = useState({});
   const [modalSubmitting, setModalSubmitting] = useState(false);
@@ -132,6 +134,8 @@ export default function AdminFacilities() {
       location_terminal: '',
       location_gate_proximity: '',
       status: 'open',
+      description: '',
+      opening_hours: '',
     });
     setFormErrors({});
     setModalError(null);
@@ -148,6 +152,8 @@ export default function AdminFacilities() {
       location_terminal: facility.location_terminal || '',
       location_gate_proximity: facility.location_gate_proximity || '',
       status: facility.status || 'open',
+      description: facility.description || '',
+      opening_hours: facility.opening_hours || '',
     });
     setFormErrors({});
     setModalError(null);
@@ -175,6 +181,8 @@ export default function AdminFacilities() {
         location_terminal: formData.location_terminal.trim() || null,
         location_gate_proximity: formData.location_gate_proximity.trim() || null,
         status: formData.status,
+        description: formData.description.trim() || null,
+        opening_hours: formData.opening_hours.trim() || null,
       };
 
       if (editingFacility) {
@@ -592,6 +600,7 @@ export default function AdminFacilities() {
                   <th style={{ padding: '12px 18px', fontWeight: 700 }}>Airport</th>
                   <th style={{ padding: '12px 18px', fontWeight: 700 }}>Terminal &amp; Location</th>
                   <th style={{ padding: '12px 18px', fontWeight: 700 }}>Category</th>
+                  <th style={{ padding: '12px 18px', fontWeight: 700 }}>Opening Hours</th>
                   <th style={{ padding: '12px 18px', fontWeight: 700 }}>Status</th>
                   <th style={{ padding: '12px 18px', fontWeight: 700, textAlign: 'right' }}>Actions</th>
                 </tr>
@@ -632,6 +641,22 @@ export default function AdminFacilities() {
                           </div>
                           <div>
                             <div style={{ fontWeight: 700, color: '#0f172a' }}>{f.name}</div>
+                            {f.description && (
+                              <div
+                                style={{
+                                  fontSize: '11.5px',
+                                  color: '#64748b',
+                                  marginTop: '2px',
+                                  maxWidth: '280px',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  whiteSpace: 'nowrap',
+                                }}
+                                title={f.description}
+                              >
+                                {f.description}
+                              </div>
+                            )}
                             <div style={{ fontSize: '11px', color: '#94a3b8' }}>ID: {f.id}</div>
                           </div>
                         </div>
@@ -682,6 +707,11 @@ export default function AdminFacilities() {
                         >
                           {meta.label}
                         </span>
+                      </td>
+
+                      {/* Opening Hours */}
+                      <td style={{ padding: '14px 18px', color: '#475569', fontSize: '12.5px' }}>
+                        {f.opening_hours || <span style={{ color: '#94a3b8' }}>—</span>}
                       </td>
 
                       {/* Status & Quick Toggle */}
@@ -1066,6 +1096,90 @@ export default function AdminFacilities() {
                         {formErrors.location_gate_proximity}
                       </div>
                     )}
+                  </div>
+                </div>
+
+                {/* Opening Hours */}
+                <div>
+                  <label
+                    htmlFor="facility-opening-hours"
+                    style={{
+                      display: 'block',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      color: '#334155',
+                      marginBottom: '4px',
+                    }}
+                  >
+                    Opening Hours (optional, max 80 characters)
+                  </label>
+                  <input
+                    id="facility-opening-hours"
+                    type="text"
+                    value={formData.opening_hours}
+                    onChange={(e) => setFormData({ ...formData, opening_hours: e.target.value })}
+                    placeholder="e.g. 24 Hours or 06:00 - 23:00"
+                    maxLength={80}
+                    style={{
+                      width: '100%',
+                      padding: '9px 12px',
+                      borderRadius: '8px',
+                      border: formErrors.opening_hours ? '1px solid #ef4444' : '1px solid #cbd5e1',
+                      fontSize: '13.5px',
+                      outline: 'none',
+                      boxSizing: 'border-box',
+                    }}
+                  />
+                  {formErrors.opening_hours && (
+                    <div style={{ color: '#ef4444', fontSize: '11.5px', marginTop: '4px' }}>
+                      {formErrors.opening_hours}
+                    </div>
+                  )}
+                </div>
+
+                {/* Description */}
+                <div>
+                  <label
+                    htmlFor="facility-description"
+                    style={{
+                      display: 'block',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      color: '#334155',
+                      marginBottom: '4px',
+                    }}
+                  >
+                    Description (optional, max 300 characters)
+                  </label>
+                  <textarea
+                    id="facility-description"
+                    rows={3}
+                    value={formData.description}
+                    onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                    placeholder="Short passenger-facing description..."
+                    maxLength={300}
+                    style={{
+                      width: '100%',
+                      padding: '9px 12px',
+                      borderRadius: '8px',
+                      border: formErrors.description ? '1px solid #ef4444' : '1px solid #cbd5e1',
+                      fontSize: '13.5px',
+                      outline: 'none',
+                      boxSizing: 'border-box',
+                      resize: 'vertical',
+                    }}
+                  />
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '4px' }}>
+                    {formErrors.description ? (
+                      <div style={{ color: '#ef4444', fontSize: '11.5px' }}>
+                        {formErrors.description}
+                      </div>
+                    ) : (
+                      <span />
+                    )}
+                    <span style={{ fontSize: '11px', color: '#94a3b8' }}>
+                      {(formData.description || '').trim().length}/300
+                    </span>
                   </div>
                 </div>
               </div>

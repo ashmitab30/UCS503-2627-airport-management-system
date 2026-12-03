@@ -1943,7 +1943,16 @@ export async function runSeed({ endPool = true, force = false } = {}) {
     console.log('Restricted zones catalog, demo incidents with timelines, and zone access history seeded successfully.');
 
     // ── 11. SEED FACILITIES (Task 16a) ────────────────────────────────────────
-    async function upsertFacility(apId, fName, fType, fTerminal, fGateProx, fStatus = 'open') {
+    async function upsertFacility(
+      apId,
+      fName,
+      fType,
+      fTerminal,
+      fGateProx,
+      fStatus = 'open',
+      fDescription = null,
+      fOpeningHours = null
+    ) {
       const existing = await pool.query(
         'SELECT id FROM facility WHERE airport_id = $1 AND name = $2',
         [apId, fName]
@@ -1951,20 +1960,52 @@ export async function runSeed({ endPool = true, force = false } = {}) {
       if (existing.rows.length > 0) {
         await pool.query(
           `UPDATE facility
-              SET type = $1, location_terminal = $2, location_gate_proximity = $3, status = $4
-            WHERE id = $5`,
-          [fType, fTerminal, fGateProx, fStatus, existing.rows[0].id]
+              SET type = $1,
+                  location_terminal = $2,
+                  location_gate_proximity = $3,
+                  status = $4,
+                  description = $5,
+                  opening_hours = $6
+            WHERE id = $7`,
+          [fType, fTerminal, fGateProx, fStatus, fDescription, fOpeningHours, existing.rows[0].id]
         );
         return existing.rows[0].id;
       }
       const ins = await pool.query(
-        `INSERT INTO facility (airport_id, name, type, location_terminal, location_gate_proximity, status)
-         VALUES ($1, $2, $3, $4, $5, $6)
+        `INSERT INTO facility (airport_id, name, type, location_terminal, location_gate_proximity, status, description, opening_hours)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          RETURNING id`,
-        [apId, fName, fType, fTerminal, fGateProx, fStatus]
+        [apId, fName, fType, fTerminal, fGateProx, fStatus, fDescription, fOpeningHours]
       );
       return ins.rows[0].id;
     }
+
+    const demoFacilityDefaults = {
+      lounge: {
+        description: 'Demo passenger lounge with quiet seating, refreshments, and flight display screens.',
+        openingHours: '24 Hours',
+      },
+      restaurant: {
+        description: 'Demo terminal dining spot offering hot meals, snacks, and beverages for travellers.',
+        openingHours: '05:00 - 23:00',
+      },
+      shop: {
+        description: 'Demo retail store stocked with travel essentials, gifts, and local souvenirs.',
+        openingHours: '06:00 - 22:30',
+      },
+      restroom: {
+        description: 'Demo accessible washroom and passenger care suite with baby-changing facilities.',
+        openingHours: '24 Hours',
+      },
+      prayer_room: {
+        description: 'Demo quiet multi-faith prayer and meditation space for departing and transit passengers.',
+        openingHours: '24 Hours',
+      },
+      charging_station: {
+        description: 'Demo self-service device charging hub with USB-C and standard power outlets.',
+        openingHours: '24 Hours',
+      },
+    };
 
     const facilitiesSeedList = [
       // DEL (12 facilities across T1, T2, T3)
@@ -2067,7 +2108,17 @@ export async function runSeed({ endPool = true, force = false } = {}) {
     ];
 
     for (const item of facilitiesSeedList) {
-      await upsertFacility(item.airportId, item.name, item.type, item.terminal, item.gate, item.status);
+      const defaults = demoFacilityDefaults[item.type] || { description: null, openingHours: null };
+      await upsertFacility(
+        item.airportId,
+        item.name,
+        item.type,
+        item.terminal,
+        item.gate,
+        item.status,
+        item.description ?? defaults.description,
+        item.openingHours ?? defaults.openingHours
+      );
     }
     console.log(`Facilities seeded: ${facilitiesSeedList.length} total across 11 airports.`);
 

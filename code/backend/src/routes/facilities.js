@@ -35,6 +35,12 @@ const facilityIdParamSchema = z.object({
   id: z.coerce.number().int().positive('Invalid facility ID'),
 });
 
+const optionalNullableTrimmedString = (maxLen, maxMsg) =>
+  z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? null : val),
+    z.string().trim().max(maxLen, maxMsg).nullable().optional()
+  );
+
 const createFacilitySchema = z.object({
   airport_id: z.coerce.number().int().positive('airport_id must be a positive integer'),
   name: z.string().trim().min(2, 'Name must be at least 2 characters').max(80, 'Name cannot exceed 80 characters'),
@@ -44,6 +50,8 @@ const createFacilitySchema = z.object({
   location_terminal: z.string().trim().max(80, 'Terminal location cannot exceed 80 characters').optional().nullable(),
   location_gate_proximity: z.string().trim().max(80, 'Gate proximity cannot exceed 80 characters').optional().nullable(),
   status: z.enum(FACILITY_STATUSES).optional().default('open'),
+  description: optionalNullableTrimmedString(300, 'Description cannot exceed 300 characters'),
+  opening_hours: optionalNullableTrimmedString(80, 'Opening hours cannot exceed 80 characters'),
 });
 
 const updateFacilitySchema = z
@@ -56,6 +64,8 @@ const updateFacilitySchema = z
     location_terminal: z.string().trim().max(80, 'Terminal location cannot exceed 80 characters').optional().nullable(),
     location_gate_proximity: z.string().trim().max(80, 'Gate proximity cannot exceed 80 characters').optional().nullable(),
     status: z.enum(FACILITY_STATUSES).optional(),
+    description: optionalNullableTrimmedString(300, 'Description cannot exceed 300 characters'),
+    opening_hours: optionalNullableTrimmedString(80, 'Opening hours cannot exceed 80 characters'),
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: 'At least one field must be provided to update',
@@ -119,6 +129,8 @@ facilitiesRouter.get(
                 f.location_terminal,
                 f.location_gate_proximity,
                 f.status,
+                f.description,
+                f.opening_hours,
                 a.code AS airport_code,
                 a.name AS airport_name,
                 a.city AS airport_city
@@ -158,6 +170,8 @@ facilitiesRouter.get(
                 f.location_terminal,
                 f.location_gate_proximity,
                 f.status,
+                f.description,
+                f.opening_hours,
                 a.code AS airport_code,
                 a.name AS airport_name,
                 a.city AS airport_city
@@ -185,7 +199,16 @@ facilitiesRouter.post(
   requireRole(...ADMIN_OPS_ROLES),
   validate({ body: createFacilitySchema }),
   async (req, res) => {
-    const { airport_id, name, type, location_terminal, location_gate_proximity, status } = req.body;
+    const {
+      airport_id,
+      name,
+      type,
+      location_terminal,
+      location_gate_proximity,
+      status,
+      description,
+      opening_hours,
+    } = req.body;
 
     try {
       // Validate airport exists
@@ -196,9 +219,9 @@ facilitiesRouter.post(
       const airport = airportRes.rows[0];
 
       const { rows } = await pool.query(
-        `INSERT INTO facility (airport_id, name, type, location_terminal, location_gate_proximity, status)
-         VALUES ($1, $2, $3, $4, $5, $6)
-         RETURNING id, airport_id, name, type, location_terminal, location_gate_proximity, status`,
+        `INSERT INTO facility (airport_id, name, type, location_terminal, location_gate_proximity, status, description, opening_hours)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING id, airport_id, name, type, location_terminal, location_gate_proximity, status, description, opening_hours`,
         [
           airport_id,
           name,
@@ -206,6 +229,8 @@ facilitiesRouter.post(
           location_terminal || null,
           location_gate_proximity || null,
           status || 'open',
+          description ?? null,
+          opening_hours ?? null,
         ]
       );
 
@@ -236,7 +261,16 @@ facilitiesRouter.patch(
   validate({ params: facilityIdParamSchema, body: updateFacilitySchema }),
   async (req, res) => {
     const facilityId = req.params.id;
-    const { airport_id, name, type, location_terminal, location_gate_proximity, status } = req.body;
+    const {
+      airport_id,
+      name,
+      type,
+      location_terminal,
+      location_gate_proximity,
+      status,
+      description,
+      opening_hours,
+    } = req.body;
 
     try {
       // Check existing facility
@@ -280,6 +314,14 @@ facilitiesRouter.patch(
         values.push(status);
         updates.push(`status = $${values.length}`);
       }
+      if (description !== undefined) {
+        values.push(description ?? null);
+        updates.push(`description = $${values.length}`);
+      }
+      if (opening_hours !== undefined) {
+        values.push(opening_hours ?? null);
+        updates.push(`opening_hours = $${values.length}`);
+      }
 
       values.push(facilityId);
       await pool.query(
@@ -297,6 +339,8 @@ facilitiesRouter.patch(
                 f.location_terminal,
                 f.location_gate_proximity,
                 f.status,
+                f.description,
+                f.opening_hours,
                 a.code AS airport_code,
                 a.name AS airport_name,
                 a.city AS airport_city
@@ -351,6 +395,8 @@ facilitiesRouter.patch(
                 f.location_terminal,
                 f.location_gate_proximity,
                 f.status,
+                f.description,
+                f.opening_hours,
                 a.code AS airport_code,
                 a.name AS airport_name,
                 a.city AS airport_city

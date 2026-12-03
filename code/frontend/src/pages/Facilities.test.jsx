@@ -240,4 +240,57 @@ describe('Facilities page (Stitch rebuild)', () => {
       expect(screen.getByText('Encalm Privé Lounge')).toBeDefined();
     });
   });
+
+  it('shows description and opening_hours with clock icon when present, and hides them when null or empty', async () => {
+    const facilitiesWithAndWithoutDetails = [
+      {
+        id: 21,
+        airport_id: 1,
+        name: 'Detailed Lounge',
+        type: 'lounge',
+        location_terminal: 'Terminal 3',
+        location_gate_proximity: 'Near Gate 10',
+        status: 'open',
+        description: 'Quiet seating with snacks and Wi-Fi.',
+        opening_hours: '06:00 - 23:00',
+      },
+      {
+        id: 22,
+        airport_id: 1,
+        name: 'Minimal Shop',
+        type: 'shop',
+        location_terminal: 'Terminal 1',
+        location_gate_proximity: 'Near Gate 2',
+        status: 'open',
+        description: null,
+        opening_hours: '   ',
+      },
+    ];
+
+    apiFetch.mockImplementation((path) => {
+      if (path === '/airports') return Promise.resolve({ airports: SAMPLE_AIRPORTS });
+      if (path.startsWith('/facilities?')) return Promise.resolve({ facilities: facilitiesWithAndWithoutDetails });
+      return Promise.resolve({});
+    });
+
+    const { container } = render(
+      <MemoryRouter>
+        <Facilities />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Detailed Lounge')).toBeDefined();
+      expect(screen.getByText('Minimal Shop')).toBeDefined();
+    });
+
+    expect(screen.getByText('Quiet seating with snacks and Wi-Fi.')).toBeDefined();
+    expect(screen.getByText('06:00 - 23:00')).toBeDefined();
+
+    // Only the card with opening_hours should render the schedule clock icon
+    const scheduleIcons = Array.from(container.querySelectorAll('.material-symbols-outlined')).filter(
+      (el) => el.textContent.trim() === 'schedule'
+    );
+    expect(scheduleIcons).toHaveLength(1);
+  });
 });
