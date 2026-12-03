@@ -58,6 +58,7 @@ export default function AdminLayout() {
   const path = location.pathname;
   let pageTitle = 'Dashboard';
   if (path.includes('connections')) pageTitle = 'Connections at Risk';
+  else if (path.includes('analytics')) pageTitle = 'Operations Analytics';
   else if (path === '/admin/gate') pageTitle = 'Gate Boarding';
   else if (path === '/admin/baggage' || path.includes('baggage')) pageTitle = 'Baggage';
   else if (path === '/admin/security' || path.includes('security')) pageTitle = 'Security & Checkpoints';
@@ -141,6 +142,10 @@ export default function AdminLayout() {
             <NavLink to="/admin/connections" className={navClass}>
               <span className="material-symbols-outlined">swap_horiz</span>
               <span>Connections at Risk</span>
+            </NavLink>
+            <NavLink to="/admin/analytics" className={navClass}>
+              <span className="material-symbols-outlined">analytics</span>
+              <span>Analytics</span>
             </NavLink>
 
             <div className="admin-nav-category">Operations</div>
