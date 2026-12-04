@@ -3,6 +3,20 @@ import QRCode from 'qrcode';
 import { pool } from '../db/pool.js';
 import { hasDeparted } from './flightTime.js';
 import { buildVerificationUrl } from './qrSignService.js';
+import { ANALYTICS_TIMEZONE } from '../constants/index.js';
+
+function resolveValidTimeZone(...candidates) {
+  for (const tz of candidates) {
+    if (!tz || typeof tz !== 'string') continue;
+    try {
+      new Intl.DateTimeFormat('en-GB', { timeZone: tz }).format(new Date(0));
+      return tz;
+    } catch {
+      // ignore invalid IANA timezone
+    }
+  }
+  return ANALYTICS_TIMEZONE;
+}
 
 /**
  * Generates a signed verification QR code data URL with a standard 4-module quiet zone.
@@ -18,11 +32,11 @@ export async function generateQrCode(payloadText) {
 /**
  * Generates a boarding pass PDF and streams it to the Express response.
  */
-export async function streamBoardingPassPdf(bookingId, res) {
+export async function streamBoardingPassPdf(bookingId, res, { timeZone } = {}) {
   const { rows } = await pool.query(
     `SELECT b.id, b.booking_ref, b.status, b.created_at, b.price_cents,
             f.id AS flight_id, f.flight_number, f.scheduled_departure, f.scheduled_arrival, f.actual_departure, f.status AS flight_status,
-            o.code AS origin_code, o.name AS origin_name,
+            o.code AS origin_code, o.name AS origin_name, o.timezone AS origin_timezone,
             d.code AS dest_code, d.name AS dest_name,
             g.code AS gate_code,
             s.seat_number, s.class AS seat_class,
@@ -129,11 +143,15 @@ export async function streamBoardingPassPdf(bookingId, res) {
   doc.text('DEPARTURE', 270, 175);
 
   const depDate = new Date(b.scheduled_departure);
-  const boardingTime = new Date(depDate.getTime() - 40 * 60_000).toLocaleTimeString([], {
+  const displayTz = resolveValidTimeZone(timeZone, b.origin_timezone, ANALYTICS_TIMEZONE);
+  const timeFmt = new Intl.DateTimeFormat('en-GB', {
     hour: '2-digit',
     minute: '2-digit',
+    hour12: false,
+    timeZone: displayTz,
   });
-  const depTimeStr = depDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const boardingTime = timeFmt.format(new Date(depDate.getTime() - 40 * 60_000));
+  const depTimeStr = timeFmt.format(depDate);
 
   doc.fillColor('#FFFFFF').fontSize(12).font('Helvetica-Bold');
   doc.text((b.passenger_name || 'PASSENGER').toUpperCase(), 30, 190);

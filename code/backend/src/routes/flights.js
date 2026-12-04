@@ -37,8 +37,14 @@ const createFlightSchema = z.object({
   aircraft_type_id: z.number().int().positive(),
   origin_id: z.number().int().positive(),
   dest_id: z.number().int().positive(),
-  scheduled_departure: z.string().datetime({ offset: true }).or(z.string().min(1)),
-  scheduled_arrival: z.string().datetime({ offset: true }).or(z.string().min(1)),
+  scheduled_departure: z.string().datetime({
+    offset: true,
+    message: 'scheduled_departure must be an ISO 8601 timestamp with timezone offset (e.g. Z or +05:30)',
+  }),
+  scheduled_arrival: z.string().datetime({
+    offset: true,
+    message: 'scheduled_arrival must be an ISO 8601 timestamp with timezone offset (e.g. Z or +05:30)',
+  }),
   gate_id: z.number().int().positive().optional().nullable(),
   base_price_cents: z.number().int().positive().max(50000000).optional().default(500000),
   tail_number: tailNumberSchema,

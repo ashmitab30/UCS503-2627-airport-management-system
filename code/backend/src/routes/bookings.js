@@ -234,6 +234,11 @@ bookingsRouter.post(
           ...counts,
         });
       }
+      if (result.assistance) {
+        await emitAssistanceEvent(req, 'assistance:created', {
+          request: { ...result.assistance, booking_id: result.booking.id },
+        });
+      }
 
       res.status(201).json({
         booking: result.booking,
@@ -339,6 +344,11 @@ bookingsRouter.post(
           seatId: seat_id,
           status: 'confirmed',
           ...counts,
+        });
+      }
+      if (result.assistance) {
+        await emitAssistanceEvent(req, 'assistance:created', {
+          request: { ...result.assistance, booking_id: result.booking.id },
         });
       }
 
@@ -574,7 +584,8 @@ bookingsRouter.get('/:id/boarding-pass.pdf', authenticate, async (req, res) => {
       });
     }
 
-    await streamBoardingPassPdf(bookingId, res);
+    const requestedTz = typeof req.query.tz === 'string' ? req.query.tz.trim() : undefined;
+    await streamBoardingPassPdf(bookingId, res, { timeZone: requestedTz });
   } catch (err) {
     console.error('stream boarding pass pdf error:', err.message);
     if (!res.headersSent) {

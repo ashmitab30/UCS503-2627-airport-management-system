@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { apiFetch } from '../api/client.js';
 import { styles } from '../styles.js';
-import { formatINR, formatDate, formatTime, formatDateTime } from '../utils/format.js';
+import { formatINR, formatDate, formatTime, formatDateTime, localDateTimeToIso, toLocalDateString } from '../utils/format.js';
 import AirportSelect from '../components/common/AirportSelect.jsx';
 import DateTimePicker from '../components/common/DateTimePicker.jsx';
 import {
@@ -256,8 +256,10 @@ export function FlightManager({ token, airports, aircraftTypes, gates }) {
       return;
     }
 
-    const depMs = new Date(form.scheduled_departure).getTime();
-    const arrMs = new Date(form.scheduled_arrival).getTime();
+    const departureIso = localDateTimeToIso(form.scheduled_departure);
+    const arrivalIso = localDateTimeToIso(form.scheduled_arrival);
+    const depMs = departureIso ? new Date(departureIso).getTime() : NaN;
+    const arrMs = arrivalIso ? new Date(arrivalIso).getTime() : NaN;
     if (Number.isNaN(depMs) || depMs <= Date.now() - 60_000) {
       setError('Scheduled departure must be in the future.');
       return;
@@ -274,8 +276,8 @@ export function FlightManager({ token, airports, aircraftTypes, gates }) {
         aircraft_type_id: Number(form.aircraft_type_id),
         origin_id: Number(form.origin_id),
         dest_id: Number(form.dest_id),
-        scheduled_departure: form.scheduled_departure,
-        scheduled_arrival: form.scheduled_arrival,
+        scheduled_departure: departureIso,
+        scheduled_arrival: arrivalIso,
         base_price_cents: rupees * 100,
       };
       if (form.tail_number?.trim()) body.tail_number = form.tail_number.trim();
@@ -375,14 +377,14 @@ export function FlightManager({ token, airports, aircraftTypes, gates }) {
         <DateTimePicker
           label="Scheduled departure"
           value={form.scheduled_departure}
-          minDate={new Date().toISOString().slice(0, 10)}
+          minDate={toLocalDateString()}
           onChange={(val) => setForm({ ...form, scheduled_departure: val })}
           required
         />
         <DateTimePicker
           label="Scheduled arrival"
           value={form.scheduled_arrival}
-          minDate={form.scheduled_departure ? form.scheduled_departure.slice(0, 10) : new Date().toISOString().slice(0, 10)}
+          minDate={form.scheduled_departure ? form.scheduled_departure.slice(0, 10) : toLocalDateString()}
           onChange={(val) => setForm({ ...form, scheduled_arrival: val })}
           required
         />

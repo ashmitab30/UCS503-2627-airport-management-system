@@ -6,6 +6,8 @@ import {
   formatDateTime,
   dayOffsetLabel,
   formatFareDifference,
+  localDateTimeToIso,
+  toLocalDateString,
 } from './format.js';
 
 describe('formatINR', () => {
@@ -134,5 +136,35 @@ describe('formatFareDifference', () => {
     expect(formatFareDifference('')).toBe('No fare difference');
     expect(formatFareDifference(NaN)).toBe('No fare difference');
     expect(formatFareDifference('invalid')).toBe('No fare difference');
+  });
+});
+
+describe('localDateTimeToIso timezone round-trip', () => {
+  it('converts local 05:30 to a full ISO instant with Z and round-trips back to 05:30', () => {
+    const iso = localDateTimeToIso('2027-06-16T05:30');
+    expect(iso).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    // Round-tripping through formatTime in the same timezone must display 05:30 (not 10:30 or 11:00)
+    expect(formatTime(iso)).toBe('05:30');
+
+    // When run with TZ=Asia/Kolkata (UTC+05:30), 05:30 local MUST be 00:00:00.000Z
+    if (Intl.DateTimeFormat().resolvedOptions().timeZone === 'Asia/Kolkata') {
+      expect(iso).toBe('2027-06-16T00:00:00.000Z');
+    }
+  });
+
+  it('preserves already offset-qualified ISO strings', () => {
+    expect(localDateTimeToIso('2027-06-16T05:30:00+05:30')).toBe('2027-06-16T00:00:00.000Z');
+    expect(localDateTimeToIso('2027-06-16T00:00:00.000Z')).toBe('2027-06-16T00:00:00.000Z');
+  });
+
+  it('returns empty string for empty or invalid values', () => {
+    expect(localDateTimeToIso('')).toBe('');
+    expect(localDateTimeToIso(null)).toBe('');
+    expect(localDateTimeToIso('not-a-date')).toBe('');
+  });
+
+  it('toLocalDateString formats YYYY-MM-DD in local time', () => {
+    const d = new Date(2027, 5, 16, 1, 15); // 01:15 local on 16 Jun 2027
+    expect(toLocalDateString(d)).toBe('2027-06-16');
   });
 });
