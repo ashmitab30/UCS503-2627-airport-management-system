@@ -1,0 +1,53 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-airport}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-airport_local_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-airport_db}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-airport} -d ${POSTGRES_DB:-airport_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./code/backend
+      dockerfile: Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      PORT: 4000
+      DATABASE_URL: postgres://${POSTGRES_USER:-airport}:${POSTGRES_PASSWORD:-airport_local_dev}@postgres:5432/${POSTGRES_DB:-airport_db}
+      PGSSL: "false"
+      JWT_SECRET: ${JWT_SECRET:-change_me_local_docker_jwt_secret_dev_only}
+      QR_SIGNING_SECRET: ${QR_SIGNING_SECRET:-change_me_local_docker_qr_secret_dev_only}
+      CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:5173}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
+      APP_URL: ${APP_URL:-http://localhost:5173}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:5173}
+      MAIL_PROVIDER: ${MAIL_PROVIDER:-console}
+    ports:
+      - "${BACKEND_PORT:-4000}:4000"
+    command: ["npm", "run", "start:prod"]
+
+  frontend:
+    build:
+      context: ./code/frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:4000}
+    depends_on:
+      - backend
+    ports:
+      - "${FRONTEND_PORT:-5173}:80"
+
+volumes:
+  postgres_data:

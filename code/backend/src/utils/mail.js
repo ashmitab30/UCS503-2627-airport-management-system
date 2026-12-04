@@ -41,26 +41,40 @@ export function buildInviteUrl(token) {
   return `${getAppUrl()}/set-password?token=${encodeURIComponent(token)}`;
 }
 
+function isMockedFunction(fn) {
+  return Boolean(fn && (fn._isMockFunction || typeof fn.mock === 'object'));
+}
+
 export function resolveMailProvider() {
+  const isTest = process.env.NODE_ENV === 'test';
   const explicit = (process.env.MAIL_PROVIDER || '').trim().toLowerCase();
+
+  let provider;
   if (explicit === 'gmail_api' || explicit === 'smtp' || explicit === 'console') {
-    return explicit;
+    provider = explicit;
+  } else {
+    const hasGmail = Boolean(
+      process.env.GMAIL_CLIENT_ID &&
+        process.env.GMAIL_CLIENT_SECRET &&
+        process.env.GMAIL_REFRESH_TOKEN &&
+        process.env.MAIL_FROM
+    );
+    const hasSmtp = Boolean(
+      process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS
+    );
+    provider = hasGmail ? 'gmail_api' : hasSmtp ? 'smtp' : 'console';
   }
 
-  const hasGmail = Boolean(
-    process.env.GMAIL_CLIENT_ID &&
-      process.env.GMAIL_CLIENT_SECRET &&
-      process.env.GMAIL_REFRESH_TOKEN &&
-      process.env.MAIL_FROM
-  );
-  if (hasGmail) return 'gmail_api';
+  if (isTest) {
+    if (provider === 'gmail_api' && !isMockedFunction(globalThis.fetch)) {
+      return 'console';
+    }
+    if (provider === 'smtp' && !isMockedFunction(nodemailer.createTransport)) {
+      return 'console';
+    }
+  }
 
-  const hasSmtp = Boolean(
-    process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS
-  );
-  if (hasSmtp) return 'smtp';
-
-  return 'console';
+  return provider;
 }
 
 export function buildRawRfc2822Message({ from, to, subject, text, html }) {

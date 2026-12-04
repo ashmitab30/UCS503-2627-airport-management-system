@@ -1,14 +1,13 @@
 import { createContext, useContext, useEffect, useState, useRef } from 'react';
 import { io } from 'socket.io-client';
 import { useAuth } from './AuthContext.jsx';
+import { SOCKET_URL } from '../config/api.js';
 
 const SocketContext = createContext({
   socket: null,
   connected: false,
   status: 'disconnected', // 'connected' | 'reconnecting' | 'disconnected'
 });
-
-const SOCKET_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000';
 
 export function SocketProvider({ children }) {
   const { token } = useAuth();

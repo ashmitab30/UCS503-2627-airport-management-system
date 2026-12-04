@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Link, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import { SocketProvider } from './context/SocketContext.jsx';
+import { API_URL } from './config/api.js';
 import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
 import SetPassword from './pages/SetPassword.jsx';
@@ -198,7 +199,6 @@ export default function App() {
 // Kept from Week 1 as the landing page — still a useful "is the backend
 // up" smoke test, now also links into the Week 2 auth flow.
 function HealthCheck() {
-  const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000';
   const { user } = useAuth();
   const [health, setHealth] = useState(null);
   const [error, setError] = useState(null);

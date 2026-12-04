@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import { apiFetch } from '../api/client.js';
+import { API_URL } from '../config/api.js';
 import SiteHeader from './SiteHeader.jsx';
 import { formatDate, formatTime, dayOffsetLabel } from '../utils/format.js';
 
@@ -56,8 +57,6 @@ export default function BoardingPass() {
       cancelled = true;
     };
   }, [id, token, retryKey]);
-
-  const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000';
 
   if (loading) {
     return (

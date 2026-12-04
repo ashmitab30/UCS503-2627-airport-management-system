@@ -178,6 +178,102 @@ npm test && npm run build
 
 ---
 
+## Deployment (Render + Neon Postgres) & Docker
+
+This repository includes a Render Blueprint (`render.yaml`), multi-stage Dockerfiles (`code/backend/Dockerfile`, `code/frontend/Dockerfile`), a local `docker-compose.yml`, and GitHub Actions CI (`.github/workflows/ci.yml`).
+
+### 1. Render + Neon Environment Variables
+
+Create a free PostgreSQL database on **Neon** (copy the pooled or direct connection string with `?sslmode=require`), then deploy using `render.yaml` (one free Node web service for `code/backend`, one static site for `code/frontend`).
+
+#### Backend (`code/backend`)
+
+| Variable | Required in prod | Purpose |
+|---|---|---|
+| `NODE_ENV` | Yes (`production`) | Enables production secret checks, disables console mail token logging, and enforces strict CORS |
+| `DATABASE_URL` | Yes | Neon PostgreSQL connection string (e.g. `postgres://...?sslmode=require`) |
+| `PGSSL` | Optional (`true`) | Forces TLS for non-local Postgres hosts even if `sslmode=require` is omitted from `DATABASE_URL` (ignored for `localhost`/`127.0.0.1`) |
+| `JWT_SECRET` | Yes | Signing key for auth JWTs (**must be ≥ 32 characters** and non-default in production) |
+| `QR_SIGNING_SECRET` | Yes | HMAC-SHA256 key for boarding pass verification URLs (must be non-default in production) |
+| `CLIENT_ORIGIN` | Yes | Allowed frontend origin(s) for Express CORS & Socket.IO (comma-separated allowed, no `*` in production) |
+| `APP_URL` | Yes | Public frontend URL used to build staff invitation links (`{APP_URL}/set-password?token=...`) |
+| `PUBLIC_BASE_URL` | Optional | Public frontend URL embedded in boarding pass QR verification links (falls back to `FRONTEND_URL`) |
+| `MAIL_PROVIDER` | Optional | `gmail_api` (recommended on Render), `smtp` (local dev), or `console` (disabled from printing links in production) |
+| `MAIL_FROM` | If using `gmail_api` | Sender header, e.g. `Meridian Ops <your-sender@example.com>` |
+| `GMAIL_CLIENT_ID` | If using `gmail_api` | Google OAuth2 Client ID |
+| `GMAIL_CLIENT_SECRET` | If using `gmail_api` | Google OAuth2 Client Secret |
+| `GMAIL_REFRESH_TOKEN` | If using `gmail_api` | Google OAuth2 Refresh Token with `gmail.send` scope |
+
+> Note: `ANALYTICS_TIMEZONE` is currently a fixed constant (`Asia/Kolkata`) in `code/backend/src/constants/index.js` rather than an environment variable.
+
+#### Frontend (`code/frontend`)
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `VITE_API_URL` | Yes (at build time) | Base URL of the deployed Render backend (used for both REST API calls and Socket.IO) |
+
+The static site in `render.yaml` includes a rewrite rule (`/*` → `/index.html`) so React Router deep links and browser refreshes work.
+
+### 2. Startup Migrations (`start:prod`)
+
+Render starts the backend with `npm run start:prod`, which runs:
+
+```bash
+node scripts/migrate.js && node src/index.js
+```
+
+Pending SQL migrations in `code/backend/migrations/` are applied automatically before the HTTP server boots. If any migration fails, the process exits non-zero and the server does not start.
+
+### 3. Seeding a Remote Database Safely
+
+`code/backend/scripts/seed.js` is idempotent (safe to re-run) and refuses to run against any non-local host unless `ALLOW_REMOTE_SEED=yes` is explicitly set (and also requires `--force` if `NODE_ENV=production`). Run it from your laptop against Neon:
+
+**Linux / macOS:**
+```bash
+cd code/backend
+DATABASE_URL="postgres://user:password@ep-example.neon.tech/neondb?sslmode=require" ALLOW_REMOTE_SEED=yes npm run seed
+```
+
+**Windows (PowerShell):**
+```powershell
+cd code\backend
+$env:DATABASE_URL="postgres://user:password@ep-example.neon.tech/neondb?sslmode=require"
+$env:ALLOW_REMOTE_SEED="yes"
+npm run seed
+```
+
+`npm run db:reset` always refuses `NODE_ENV=production` and any non-local database host.
+
+### 4. Free-Tier Caveats
+
+- **Render free web service spin-down:** Free web services spin down after periods of inactivity; the first request after idle will experience a cold-start delay while the container wakes and checks migrations.
+- **Gmail OAuth Testing mode:** While a Google Cloud OAuth consent screen is in **Testing** mode, refresh tokens expire after **7 days** and must be re-issued (or publish the OAuth app for long-lived tokens).
+
+### 5. Local Docker (`docker compose`)
+
+Run PostgreSQL 16, the backend (auto-running migrations on start), and the nginx-served frontend locally with Docker:
+
+```bash
+docker compose up --build
+```
+
+- Frontend: `http://localhost:5173`
+- Backend API & health check: `http://localhost:4000/health`
+
+To seed demo data into the Docker Postgres container (inside the container, the DB host is `postgres`, so `ALLOW_REMOTE_SEED=yes` is required):
+
+```bash
+docker compose exec -e ALLOW_REMOTE_SEED=yes backend npm run seed
+```
+
+Stop and remove containers (add `-v` to also wipe the Postgres volume):
+
+```bash
+docker compose down
+```
+
+---
+
 ## Roles & Demo Accounts
 
 > **Demo data only; never use in production.**

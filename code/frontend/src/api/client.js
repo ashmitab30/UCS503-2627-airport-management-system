@@ -1,4 +1,4 @@
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000';
+import { API_URL } from '../config/api.js';
 const STORAGE_KEY = 'ams_token';
 export const SESSION_EXPIRED_KEY = 'ams_session_expired';
 export const SESSION_EXPIRED_MESSAGE = 'Your session has expired. Please log in again.';

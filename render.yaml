@@ -1,0 +1,50 @@
+services:
+  - type: web
+    name: airport-management-backend
+    runtime: node
+    rootDir: code/backend
+    plan: free
+    buildCommand: npm ci
+    startCommand: npm run start:prod
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: PGSSL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: QR_SIGNING_SECRET
+        sync: false
+      - key: CLIENT_ORIGIN
+        sync: false
+      - key: APP_URL
+        sync: false
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: MAIL_PROVIDER
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      - key: GMAIL_CLIENT_ID
+        sync: false
+      - key: GMAIL_CLIENT_SECRET
+        sync: false
+      - key: GMAIL_REFRESH_TOKEN
+        sync: false
+
+  - type: web
+    name: airport-management-frontend
+    runtime: static
+    rootDir: code/frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_URL
+        sync: false
