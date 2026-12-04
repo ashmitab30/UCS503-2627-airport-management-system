@@ -167,6 +167,8 @@ export default function BookFlight() {
     }
     setSelectedFlight(flight);
     setSelectedSeat(null);
+    setAssistanceType('');
+    setAssistanceNotes('');
     setLoading(true);
     try {
       const data = await apiFetch(`/bookings/flights/${flight.id}/seats`, { token });
@@ -234,7 +236,25 @@ export default function BookFlight() {
         token,
         body: { payment_method: 'mock_card' },
       });
+      if (assistanceType) {
+        try {
+          await apiFetch(`/bookings/${heldBooking.id}/assistance`, {
+            method: 'POST',
+            token,
+            body: {
+              type: assistanceType,
+              notes: assistanceNotes.trim() || undefined,
+            },
+          });
+        } catch (assistErr) {
+          setError(
+            `Booking confirmed, but your special assistance request could not be saved: ${assistErr.message}. You can request it from My Flights.`
+          );
+        }
+      }
       setConfirmedBooking({ ...data.booking, payment: data.payment });
+      setAssistanceType('');
+      setAssistanceNotes('');
       setStep('confirmed');
     } catch (err) {
       if (err.detail?.code === 'FLIGHT_DEPARTED' || err.message?.includes('departed')) {
@@ -254,6 +274,8 @@ export default function BookFlight() {
   function handleHoldExpired() {
     setHeldBooking(null);
     setSelectedSeat(null);
+    setAssistanceType('');
+    setAssistanceNotes('');
     setStep('search');
   }
 

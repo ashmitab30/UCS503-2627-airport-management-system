@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { formatINR, formatDate, formatTime, dayOffsetLabel } from '../../utils/format.js';
+import { formatINR, formatDate, formatTime, dayOffsetLabel, getBrowserTimeZone } from '../../utils/format.js';
 import { findValidConnectionPartners } from '../../utils/connectionValidation.js';
 import {
   formatCabinClass,
@@ -280,7 +280,10 @@ export default function BookingCard({
                       <span>Boarding pass</span>
                     </Link>
                     <a
-                      href={`${apiUrl}/bookings/${b.id}/boarding-pass.pdf${token ? `?token=${encodeURIComponent(token)}` : ''}`}
+                      href={`${apiUrl}/bookings/${b.id}/boarding-pass.pdf?${new URLSearchParams({
+                        ...(token ? { token } : {}),
+                        ...(getBrowserTimeZone() ? { tz: getBrowserTimeZone() } : {}),
+                      }).toString()}`}
                       download
                       className="btn-glass"
                       style={{ padding: '8px 12px', fontSize: '12px', textDecoration: 'none' }}

@@ -222,4 +222,86 @@ describe('Booking conflict error banners in BookFlight and MyFlights', () => {
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('Priya Sharma already has a booking on flight 6E-202.');
   });
+
+  it('BookFlight submits POST /bookings/:id/assistance when passenger selects assistance during hold checkout', async () => {
+    const futureDep = new Date(Date.now() + 48 * 3600_000).toISOString();
+    const futureArr = new Date(Date.now() + 50 * 3600_000).toISOString();
+    const heldUntil = new Date(Date.now() + 10 * 60_000).toISOString();
+
+    apiFetch.mockImplementation((path) => {
+      if (path.startsWith('/airports')) return Promise.resolve({ airports: [] });
+      if (path.startsWith('/bookings/search-flights')) {
+        return Promise.resolve({
+          flights: [
+            {
+              id: 20,
+              flight_number: 'AI-303',
+              origin_code: 'DEL',
+              dest_code: 'BOM',
+              scheduled_departure: futureDep,
+              scheduled_arrival: futureArr,
+              status: 'scheduled',
+              has_departed: false,
+              economy_price_cents: 500000,
+              fare_cents: 500000,
+            },
+          ],
+        });
+      }
+      if (path === '/bookings/flights/20/seats') {
+        return Promise.resolve({
+          seats: [
+            { id: 201, seat_number: '4A', class: 'economy', is_available: true, price_cents: 500000 },
+          ],
+        });
+      }
+      if (path === '/bookings/hold') {
+        return Promise.resolve({
+          booking: { id: 555, booking_ref: 'BK555AA', status: 'held', held_until: heldUntil },
+          assistance: null,
+        });
+      }
+      if (path === '/bookings/555/confirm-payment') {
+        return Promise.resolve({
+          booking: { id: 555, booking_ref: 'BK555AA', status: 'confirmed', price_cents: 500000 },
+          payment: { status: 'success', amount: '5000.00', method: 'mock_card' },
+        });
+      }
+      if (path === '/bookings/555/assistance') {
+        return Promise.resolve({
+          request: { id: 901, booking_id: 555, type: 'wheelchair', status: 'requested' },
+        });
+      }
+      return Promise.resolve({});
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/book?origin=DEL&dest=BOM']}>
+        <BookFlight />
+      </MemoryRouter>
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: /select flight ai-303/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /hold seat & continue/i }));
+
+    // Select Wheelchair Mobility in BookingHoldModal
+    const wheelchairOption = await screen.findByRole('radio', { name: /wheelchair mobility/i });
+    fireEvent.click(wheelchairOption);
+
+    const notesInput = screen.getByPlaceholderText(/foldable wheelchair/i);
+    fireEvent.change(notesInput, { target: { value: 'Gate buggy please' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /confirm & pay/i }));
+
+    await waitFor(() => {
+      expect(apiFetch).toHaveBeenCalledWith('/bookings/555/assistance', {
+        method: 'POST',
+        token: 'mock-passenger-token',
+        body: {
+          type: 'wheelchair',
+          notes: 'Gate buggy please',
+        },
+      });
+    });
+  });
 });

@@ -131,3 +131,65 @@ export function dayOffsetLabel(depIso, arrIso) {
   if (diffDays > 1) return `+${diffDays} days`;
   return '';
 }
+
+/**
+ * Convert a naive local datetime string ("YYYY-MM-DDTHH:mm" or "YYYY-MM-DDTHH:mm:ss")
+ * from DateTimePicker / <input type="datetime-local"> into a full UTC ISO-8601 instant ("...Z").
+ * If the string already includes a timezone offset (Z or ±HH:MM), normalizes it to ISO UTC.
+ * Returns "" if empty or invalid.
+ * @param {string} value
+ * @returns {string}
+ */
+export function localDateTimeToIso(value) {
+  if (!value || typeof value !== 'string') return '';
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+
+  // Already has explicit timezone offset (Z or +/-HH:MM)
+  if (/(?:Z|[+-]\d{2}:\d{2})$/i.test(trimmed)) {
+    const d = new Date(trimmed);
+    return Number.isNaN(d.getTime()) ? '' : d.toISOString();
+  }
+
+  const match = trimmed.match(
+    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/
+  );
+  if (!match) return '';
+
+  const [, y, mo, da, h, mi, s = '0', ms = '0'] = match;
+  const localDate = new Date(
+    Number(y),
+    Number(mo) - 1,
+    Number(da),
+    Number(h),
+    Number(mi),
+    Number(s),
+    Number(ms.padEnd(3, '0'))
+  );
+  if (Number.isNaN(localDate.getTime())) return '';
+  return localDate.toISOString();
+}
+
+/**
+ * Format a Date as YYYY-MM-DD in the browser's local timezone.
+ * @param {Date} [date=new Date()]
+ * @returns {string}
+ */
+export function toLocalDateString(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Return the browser's IANA timezone name (e.g. "Asia/Kolkata"), or "" if unavailable.
+ * @returns {string}
+ */
+export function getBrowserTimeZone() {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+  } catch {
+    return '';
+  }
+}

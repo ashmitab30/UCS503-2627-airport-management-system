@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { apiFetch } from '../api/client.js';
 import { API_URL } from '../config/api.js';
 import SiteHeader from './SiteHeader.jsx';
-import { formatDate, formatTime, dayOffsetLabel } from '../utils/format.js';
+import { formatDate, formatTime, dayOffsetLabel, getBrowserTimeZone } from '../utils/format.js';
 
 export default function BoardingPass() {
   const { id } = useParams();
@@ -149,7 +149,10 @@ export default function BoardingPass() {
               Print Pass
             </button>
             <a
-              href={`${API_URL}/bookings/${id}/boarding-pass.pdf${token ? `?token=${encodeURIComponent(token)}` : ''}`}
+              href={`${API_URL}/bookings/${id}/boarding-pass.pdf?${new URLSearchParams({
+                ...(token ? { token } : {}),
+                ...(getBrowserTimeZone() ? { tz: getBrowserTimeZone() } : {}),
+              }).toString()}`}
               download
               className="btn-primary-aero"
               style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 18px', fontSize: '13px', textDecoration: 'none' }}
