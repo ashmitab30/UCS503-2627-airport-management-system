@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useSocket, LiveStatusPill } from '../context/SocketContext.jsx';
 import { apiFetch } from '../api/client.js';
+import { API_URL } from '../config/api.js';
 import SiteHeader from './SiteHeader.jsx';
 import PageContainer from '../components/common/PageContainer.jsx';
 import RebookConnectionModal from '../components/connections/RebookConnectionModal.jsx';
@@ -72,8 +73,6 @@ export default function MyFlights({
   const [assistanceBusy, setAssistanceBusy] = useState(false);
   const [assistanceError, setAssistanceError] = useState(null);
   const [cancelAssistanceBusyId, setCancelAssistanceBusyId] = useState(null);
-
-  const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000';
 
   const loadBaggage = async (bookingList) => {
     if (!bookingList || !token) return;

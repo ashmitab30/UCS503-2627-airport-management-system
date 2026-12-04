@@ -31,31 +31,93 @@ export function assertTestDatabaseSafe(testDbName, devDbName) {
   }
 }
 
-const isTest = process.env.NODE_ENV === 'test';
-
-let poolConfig;
-
-if (isTest) {
-  const testUrl = process.env.TEST_DATABASE_URL;
-  const devDbName = getDatabaseNameFromUrl(process.env.DATABASE_URL) || process.env.PGDATABASE || 'airport_db';
-  const testDbName = getDatabaseNameFromUrl(testUrl) || process.env.PGDATABASE_TEST;
-
-  assertTestDatabaseSafe(testDbName, devDbName);
-
-  poolConfig = {
-    connectionString: testUrl,
-  };
-} else {
-  poolConfig = {
-    connectionString: process.env.DATABASE_URL,
-    // Fallback to discrete vars if DATABASE_URL isn't set (handy locally)
-    host: process.env.PGHOST,
-    port: process.env.PGPORT ? Number(process.env.PGPORT) : undefined,
-    user: process.env.PGUSER,
-    password: process.env.PGPASSWORD,
-    database: process.env.PGDATABASE,
-  };
+export function isLocalDatabaseHost(host) {
+  if (!host) return true;
+  const normalized = String(host).trim().toLowerCase();
+  return (
+    normalized === 'localhost' ||
+    normalized === '127.0.0.1' ||
+    normalized === '::1' ||
+    normalized === '[::1]'
+  );
 }
+
+export function getHostFromUrl(urlString) {
+  if (!urlString) return null;
+  try {
+    return new URL(urlString).hostname || null;
+  } catch {
+    return null;
+  }
+}
+
+export function resolvePgSslConfig({
+  connectionString,
+  pgSsl = process.env.PGSSL,
+  host,
+} = {}) {
+  const targetHost = getHostFromUrl(connectionString) || host || 'localhost';
+  if (isLocalDatabaseHost(targetHost)) {
+    return false;
+  }
+
+  let sslMode = '';
+  if (connectionString) {
+    try {
+      sslMode = (new URL(connectionString).searchParams.get('sslmode') || '').trim().toLowerCase();
+    } catch {
+      const match = String(connectionString).match(/[?&]sslmode=([^&#]+)/i);
+      sslMode = match ? match[1].trim().toLowerCase() : '';
+    }
+  }
+
+  const sslFlagEnabled = String(pgSsl || '').trim().toLowerCase() === 'true';
+  if (sslMode === 'require' || sslMode === 'verify-ca' || sslMode === 'verify-full' || sslFlagEnabled) {
+    return { rejectUnauthorized: false };
+  }
+
+  return false;
+}
+
+export function buildPoolConfig(env = process.env) {
+  const isTestEnv = env.NODE_ENV === 'test';
+
+  if (isTestEnv) {
+    const testUrl = env.TEST_DATABASE_URL;
+    const devDbName = getDatabaseNameFromUrl(env.DATABASE_URL) || env.PGDATABASE || 'airport_db';
+    const testDbName = getDatabaseNameFromUrl(testUrl) || env.PGDATABASE_TEST;
+
+    assertTestDatabaseSafe(testDbName, devDbName);
+
+    return {
+      connectionString: testUrl,
+    };
+  }
+
+  const ssl = resolvePgSslConfig({
+    connectionString: env.DATABASE_URL,
+    pgSsl: env.PGSSL,
+    host: env.PGHOST,
+  });
+
+  const config = {
+    connectionString: env.DATABASE_URL,
+    // Fallback to discrete vars if DATABASE_URL isn't set (handy locally)
+    host: env.PGHOST,
+    port: env.PGPORT ? Number(env.PGPORT) : undefined,
+    user: env.PGUSER,
+    password: env.PGPASSWORD,
+    database: env.PGDATABASE,
+  };
+
+  if (ssl) {
+    config.ssl = ssl;
+  }
+
+  return config;
+}
+
+const poolConfig = buildPoolConfig(process.env);
 
 // A single shared pool. Every module (Ops Core, Booking, Baggage, etc.)
 // imports this rather than opening its own connection — this IS the

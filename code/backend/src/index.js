@@ -13,6 +13,7 @@ import 'dotenv/config';
 
 import { pool } from './db/pool.js';
 import { getPendingMigrations } from './db/migrations.js';
+import { resolveCorsOrigin, validateProductionConfig } from './config/runtimeConfig.js';
 import { healthRouter } from './routes/health.js';
 import { authRouter } from './routes/auth.js';
 import { employeesRouter } from './routes/employees.js';
@@ -43,35 +44,28 @@ import { cleanupExpiredHolds } from './services/bookingService.js';
 
 const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf-8'));
 
-// Startup verification: refuse to start in any environment if JWT_SECRET is missing
-if (!process.env.JWT_SECRET) {
-  console.error('FATAL: Refusing to start because JWT_SECRET is missing');
+// Startup & production safety verification
+try {
+  validateProductionConfig(process.env);
+} catch (err) {
+  console.error(`FATAL: ${err.message}`);
   process.exit(1);
-}
-
-// Production safety verification: refuse to start with default secret
-if (process.env.NODE_ENV === 'production') {
-  const secret = process.env.JWT_SECRET;
-  if (secret === 'my_local_dev_secret_123' || secret.includes('placeholder')) {
-    console.error('FATAL: Refusing to start in production with default JWT_SECRET');
-    process.exit(1);
-  }
-  const qrSecret = process.env.QR_SIGNING_SECRET;
-  if (!qrSecret || qrSecret.includes('change_me') || qrSecret.includes('placeholder')) {
-    console.error('FATAL: Refusing to start in production with missing or default QR_SIGNING_SECRET');
-    process.exit(1);
-  }
 }
 
 const app = express();
 
+// Trust the first reverse proxy hop (e.g. Render) so req.ip and rate limiting work accurately
+app.set('trust proxy', 1);
+
 // Security headers
 app.use(helmet());
 
-// CORS configuration restricted to FRONTEND_URL in production, localhost in development
-const allowedOrigin = process.env.FRONTEND_URL
-  ? [process.env.FRONTEND_URL, 'http://localhost:5173', 'http://127.0.0.1:5173']
-  : '*';
+// CORS configuration: CLIENT_ORIGIN (comma-separated, no wildcards) in production; dev behavior unchanged
+const allowedOrigin = resolveCorsOrigin({
+  nodeEnv: process.env.NODE_ENV,
+  clientOrigin: process.env.CLIENT_ORIGIN,
+  frontendUrl: process.env.FRONTEND_URL,
+});
 
 app.use(
   cors({

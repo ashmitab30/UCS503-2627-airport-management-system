@@ -2,7 +2,7 @@
 // Safe to re-run — updates scheduled times on seed-owned flights so dates stay fresh relative to today.
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { pool } from '../src/db/pool.js';
+import { pool, getHostFromUrl, isLocalDatabaseHost } from '../src/db/pool.js';
 import { generateSeatsForFlight } from '../src/services/seatService.js';
 import { initTurnaroundChecklist } from '../src/services/turnaround.js';
 import { hashPassword } from '../src/utils/password.js';
@@ -183,12 +183,38 @@ async function upsertSampleFlight({
   return flightId;
 }
 
+export function assertSeedAllowed({
+  nodeEnv = process.env.NODE_ENV,
+  force = false,
+  argv = process.argv,
+  databaseUrl = process.env.DATABASE_URL,
+  testDatabaseUrl = process.env.TEST_DATABASE_URL,
+  pgHost = process.env.PGHOST,
+  allowRemoteSeed = process.env.ALLOW_REMOTE_SEED,
+} = {}) {
+  const isForce = Boolean(force || (Array.isArray(argv) && argv.includes('--force')));
+  if (nodeEnv === 'production' && !isForce) {
+    throw new Error('Refusing to run seed script in production without --force');
+  }
+
+  const targetUrl = nodeEnv === 'test' ? testDatabaseUrl : databaseUrl;
+  const host = getHostFromUrl(targetUrl) || pgHost || 'localhost';
+  if (!isLocalDatabaseHost(host)) {
+    const confirmed = String(allowRemoteSeed || '').trim().toLowerCase() === 'yes';
+    if (!confirmed) {
+      throw new Error(
+        `Refusing to run seed script against non-local database host "${host}". Set ALLOW_REMOTE_SEED=yes to confirm.`
+      );
+    }
+  }
+}
+
 export async function runSeed({ endPool = true, force = false } = {}) {
-  const isForce = force || process.argv.includes('--force');
-  if (process.env.NODE_ENV === 'production' && !isForce) {
-    const errorMsg = 'Refusing to run seed script in production without --force';
-    console.error(`FATAL: ${errorMsg}`);
-    throw new Error(errorMsg);
+  try {
+    assertSeedAllowed({ force });
+  } catch (err) {
+    console.error(`FATAL: ${err.message}`);
+    throw err;
   }
 
   console.log('Seeding reference data...');
@@ -268,6 +294,16 @@ export async function runSeed({ endPool = true, force = false } = {}) {
   const now = new Date();
 
   // ── 2. UPCOMING FLIGHTS (+3 hours to +21 days) ─────────────────────────────
+  // Clear tail_number on seed-owned upcoming flights before shifting timestamps so re-running
+  // seed hours later cannot collide with excl_flight_tail_schedule while updating in sequence.
+  await pool.query(
+    `UPDATE flight
+     SET tail_number = NULL
+     WHERE flight_number IN (
+       'AI-101','6E-202','AI-504','6E-606','AI-205','6E-303','AI-407','6E-512','AI-618',
+       'AI-211','6E-711','6E-315','6E-318','AI-722','AI-821','6E-822'
+     )`
+  );
   // Connecting itinerary primary legs (AI-101 and 6E-202) + rebooking options (AI-504, 6E-606)
   const depTime1 = new Date(now.getTime() + 4 * 3600_000).toISOString();
   const arrTime1 = new Date(now.getTime() + 6 * 3600_000).toISOString();
@@ -2369,8 +2405,10 @@ export async function runSeed({ endPool = true, force = false } = {}) {
 const __filename = fileURLToPath(import.meta.url);
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename)) {
   const isForce = process.argv.includes('--force');
-  if (process.env.NODE_ENV === 'production' && !isForce) {
-    console.error('FATAL: Refusing to run seed script in production without --force');
+  try {
+    assertSeedAllowed({ force: isForce });
+  } catch (err) {
+    console.error(`FATAL: ${err.message}`);
     process.exit(1);
   }
   runSeed({ endPool: true, force: isForce }).catch(async (err) => {

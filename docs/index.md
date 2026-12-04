@@ -71,6 +71,11 @@ Run verification suites:
 - Backend: `cd code/backend && npm test`
 - Frontend: `cd code/frontend && npm test && npm run build`
 
+### 4. Deployment & Docker
+
+- **Local Docker:** run `docker compose up --build` from the repository root (starts PostgreSQL 16, the backend via `npm run start:prod` with automatic migrations, and the nginx-served frontend with SPA routing).
+- **Render + Neon Postgres:** `render.yaml` defines the free-tier backend web service (`code/backend`, `npm run start:prod`, `/health`) and static frontend site (`code/frontend`, `dist`, `/*` → `/index.html` rewrite). See the **Deployment** section in the repository `README.md` for all required environment variables, remote seeding (`ALLOW_REMOTE_SEED=yes`), and free-tier caveats.
+
 ## Roles & Demo Accounts
 
 > **Demo data only; never use in production.**
