@@ -1,9 +1,10 @@
 import { jest } from '@jest/globals';
 
-const mockSendStaffCredentialsEmail = jest.fn();
+const mockSendStaffInvitationEmail = jest.fn();
 jest.unstable_mockModule('../src/utils/mail.js', () => ({
-  sendStaffCredentialsEmail: mockSendStaffCredentialsEmail,
+  sendStaffInvitationEmail: mockSendStaffInvitationEmail,
   sendPasswordChangeCodeEmail: jest.fn(),
+  buildInviteUrl: (token) => `http://localhost:5173/set-password?token=${encodeURIComponent(token)}`,
 }));
 
 const express = (await import('express')).default;
@@ -12,15 +13,35 @@ const { pool } = await import('../src/db/pool.js');
 const { employeesRouter } = await import('../src/routes/employees.js');
 const { hashPassword } = await import('../src/utils/password.js');
 const { signToken } = await import('../src/utils/jwt.js');
-const { attachDevPassword } = await import('../src/utils/devPassword.js');
 
-describe('Dev Temp Password Tests (Task 12.2)', () => {
+function assertNoSecretLeakage(body, rawInviteUrl) {
+  expect(body.devTempPassword).toBeUndefined();
+  expect(body.tempPassword).toBeUndefined();
+  expect(body.password).toBeUndefined();
+  expect(body.token).toBeUndefined();
+  expect(body.inviteUrl).toBeUndefined();
+  expect(body.link).toBeUndefined();
+
+  const serialized = JSON.stringify(body);
+  expect(serialized).not.toContain('set-password?token=');
+  expect(serialized).not.toContain('devTempPassword');
+  expect(serialized).not.toContain('tempPassword');
+  if (rawInviteUrl) {
+    expect(serialized).not.toContain(rawInviteUrl);
+    const tokenPart = rawInviteUrl.split('token=')[1];
+    if (tokenPart) {
+      expect(serialized).not.toContain(tokenPart);
+    }
+  }
+}
+
+describe('No Password or Token Leakage Across Environments & Mail Outcomes', () => {
   let server;
   let baseUrl;
   let adminUser;
   let adminToken;
-  let createdEmployeeId;
-  let createdUserId;
+  const createdEmployeeIds = [];
+  const createdUserIds = [];
   const originalEnv = process.env.NODE_ENV;
 
   beforeAll(async () => {
@@ -40,7 +61,7 @@ describe('Dev Temp Password Tests (Task 12.2)', () => {
     const adminHash = await hashPassword('AdminPass123!');
     const aRes = await pool.query(
       `INSERT INTO "user" (name, email, password_hash, role)
-       VALUES ('Dev Aid Admin', 'dev_admin_' || gen_random_uuid() || '@example.com', $1, 'admin')
+       VALUES ('Leakage Check Admin', 'leak_admin_' || gen_random_uuid() || '@example.com', $1, 'admin')
        RETURNING id, name, email, role`,
       [adminHash]
     );
@@ -50,11 +71,14 @@ describe('Dev Temp Password Tests (Task 12.2)', () => {
 
   afterAll(async () => {
     process.env.NODE_ENV = originalEnv;
-    if (createdEmployeeId) {
-      await pool.query('DELETE FROM employee WHERE id = $1', [createdEmployeeId]);
+    for (const uid of createdUserIds) {
+      await pool.query('DELETE FROM staff_invitation WHERE user_id = $1', [uid]);
     }
-    if (createdUserId) {
-      await pool.query('DELETE FROM "user" WHERE id = $1', [createdUserId]);
+    for (const eid of createdEmployeeIds) {
+      await pool.query('DELETE FROM employee WHERE id = $1', [eid]);
+    }
+    for (const uid of createdUserIds) {
+      await pool.query('DELETE FROM "user" WHERE id = $1', [uid]);
     }
     if (adminUser) {
       await pool.query('DELETE FROM "user" WHERE id = $1', [adminUser.id]);
@@ -64,82 +88,32 @@ describe('Dev Temp Password Tests (Task 12.2)', () => {
     }
   });
 
-  describe('Part 1: attachDevPassword helper unit logic', () => {
-    afterEach(() => {
-      process.env.NODE_ENV = originalEnv;
-    });
-
-    it('attaches devTempPassword when emailSent is false in non-production', () => {
-      process.env.NODE_ENV = 'development';
-      const res = attachDevPassword({ ok: true, emailSent: false }, 'TempPass123!', false);
-      expect(res.devTempPassword).toBe('TempPass123!');
-      expect(res.ok).toBe(true);
-    });
-
-    it('attaches devTempPassword when mail is dev fallback (unconfigured SMTP) in non-production', () => {
-      process.env.NODE_ENV = 'test';
-      const res = attachDevPassword(
-        { ok: true, emailSent: true },
-        'TempPass123!',
-        true,
-        { sent: true, devFallback: true }
-      );
-      expect(res.devTempPassword).toBe('TempPass123!');
-    });
-
-    it('omits devTempPassword when email was actually sent (no fallback) in non-production', () => {
-      process.env.NODE_ENV = 'development';
-      const res = attachDevPassword(
-        { ok: true, emailSent: true },
-        'TempPass123!',
-        true,
-        { sent: true }
-      );
-      expect(res.devTempPassword).toBeUndefined();
-    });
-
-    it('omits devTempPassword when NODE_ENV is production even if email was NOT sent', () => {
-      process.env.NODE_ENV = 'production';
-      const res1 = attachDevPassword({ ok: true, emailSent: false }, 'TempPass123!', false);
-      expect(res1.devTempPassword).toBeUndefined();
-
-      const res2 = attachDevPassword(
-        { ok: true, emailSent: true },
-        'TempPass123!',
-        true,
-        { sent: true, devFallback: true }
-      );
-      expect(res2.devTempPassword).toBeUndefined();
-    });
-
-    it('omits devTempPassword when NODE_ENV is production and email was sent', () => {
-      process.env.NODE_ENV = 'production';
-      const res = attachDevPassword(
-        { ok: true, emailSent: true },
-        'TempPass123!',
-        true,
-        { sent: true }
-      );
-      expect(res.devTempPassword).toBeUndefined();
-    });
+  afterEach(() => {
+    process.env.NODE_ENV = originalEnv;
+    mockSendStaffInvitationEmail.mockReset();
   });
 
-  describe('Part 2: HTTP Integration on endpoints (POST /employees and resend-credentials)', () => {
-    let empEmail;
+  const envs = ['development', 'test', 'production'];
+  const mailOutcomes = [
+    { label: 'sent', mockResult: { sent: true, provider: 'gmail_api' }, expectedEmailSent: true },
+    { label: 'failed', mockResult: { sent: false, provider: 'gmail_api', error: 'GMAIL_SEND_FAILED' }, expectedEmailSent: false },
+    { label: 'not configured', mockResult: { sent: false, provider: 'console', error: 'MAIL_NOT_CONFIGURED' }, expectedEmailSent: false },
+  ];
 
-    beforeEach(() => {
-      process.env.NODE_ENV = 'test';
-      mockSendStaffCredentialsEmail.mockReset();
-    });
+  const matrix = [];
+  for (const nodeEnv of envs) {
+    for (const outcome of mailOutcomes) {
+      matrix.push([nodeEnv, outcome.label, outcome.mockResult, outcome.expectedEmailSent]);
+    }
+  }
 
-    afterEach(() => {
-      process.env.NODE_ENV = originalEnv;
-    });
+  test.each(matrix)(
+    'NODE_ENV=%s, mail=%s -> create, resend-invite, and resend-credentials never leak secrets and report accurate email_sent',
+    async (nodeEnv, _label, mockResult, expectedEmailSent) => {
+      process.env.NODE_ENV = nodeEnv;
+      mockSendStaffInvitationEmail.mockResolvedValue(mockResult);
 
-    it('Condition A: email not sent in non-production -> devTempPassword present on both endpoints', async () => {
-      process.env.NODE_ENV = 'development';
-      mockSendStaffCredentialsEmail.mockResolvedValue({ sent: true, devFallback: true });
-      empEmail = `dev_hire_${Date.now()}@meridianops.com`;
+      const uniqueEmail = `matrix_${nodeEnv}_${Date.now()}_${Math.floor(Math.random() * 1e6)}@meridianops.com`;
 
       // 1. POST /employees
       const createRes = await fetch(`${baseUrl}/employees`, {
@@ -149,8 +123,8 @@ describe('Dev Temp Password Tests (Task 12.2)', () => {
           Authorization: `Bearer ${adminToken}`,
         },
         body: JSON.stringify({
-          name: 'Dev Hire Tech',
-          email: empEmail,
+          name: 'Matrix Staff',
+          email: uniqueEmail,
           role: 'ground_crew',
           department: 'Ground Operations',
           role_title: 'Baggage Handler',
@@ -160,15 +134,23 @@ describe('Dev Temp Password Tests (Task 12.2)', () => {
       expect(createRes.status).toBe(201);
       const createBody = await createRes.json();
       expect(createBody.employee).toBeDefined();
-      expect(createBody.devTempPassword).toBeDefined();
-      expect(typeof createBody.devTempPassword).toBe('string');
-      expect(createBody.devTempPassword.length).toBeGreaterThan(5);
+      expect(createBody.email_sent).toBe(expectedEmailSent);
+      expect(createBody.emailSent).toBe(expectedEmailSent);
 
-      createdEmployeeId = createBody.employee.id;
-      createdUserId = createBody.employee.user_id;
+      const createInviteUrl = mockSendStaffInvitationEmail.mock.calls[0]?.[0]?.inviteUrl;
+      expect(createInviteUrl).toContain('/set-password?token=');
+      assertNoSecretLeakage(createBody, createInviteUrl);
 
-      // 2. POST /employees/:id/resend-credentials
-      const resendRes = await fetch(`${baseUrl}/employees/${createdEmployeeId}/resend-credentials`, {
+      const empId = createBody.employee.id;
+      const userId = createBody.employee.user_id;
+      createdEmployeeIds.push(empId);
+      createdUserIds.push(userId);
+
+      // 2. POST /employees/:id/resend-invite
+      mockSendStaffInvitationEmail.mockClear();
+      mockSendStaffInvitationEmail.mockResolvedValue(mockResult);
+
+      const resendRes = await fetch(`${baseUrl}/employees/${empId}/resend-invite`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -179,39 +161,18 @@ describe('Dev Temp Password Tests (Task 12.2)', () => {
       expect(resendRes.status).toBe(200);
       const resendBody = await resendRes.json();
       expect(resendBody.ok).toBe(true);
-      expect(resendBody.devTempPassword).toBeDefined();
-      expect(typeof resendBody.devTempPassword).toBe('string');
-      expect(resendBody.devTempPassword.length).toBeGreaterThan(5);
-    });
+      expect(resendBody.email_sent).toBe(expectedEmailSent);
+      expect(resendBody.emailSent).toBe(expectedEmailSent);
 
-    it('Condition B: email sent (mocked successful delivery) -> devTempPassword absent on both endpoints', async () => {
-      process.env.NODE_ENV = 'development';
-      mockSendStaffCredentialsEmail.mockResolvedValue({ sent: true });
+      const resendInviteUrl = mockSendStaffInvitationEmail.mock.calls[0]?.[0]?.inviteUrl;
+      expect(resendInviteUrl).toContain('/set-password?token=');
+      assertNoSecretLeakage(resendBody, resendInviteUrl);
 
-      const emailB = `dev_sent_${Date.now()}@meridianops.com`;
-      const createRes = await fetch(`${baseUrl}/employees`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${adminToken}`,
-        },
-        body: JSON.stringify({
-          name: 'Sent Hire Tech',
-          email: emailB,
-          role: 'medical',
-          department: 'Emergency & Medical',
-          role_title: 'Airport Paramedic',
-        }),
-      });
+      // 3. POST /employees/:id/resend-credentials (alias)
+      mockSendStaffInvitationEmail.mockClear();
+      mockSendStaffInvitationEmail.mockResolvedValue(mockResult);
 
-      expect(createRes.status).toBe(201);
-      const createBody = await createRes.json();
-      expect(createBody.devTempPassword).toBeUndefined();
-
-      const tempEmpId = createBody.employee.id;
-      const tempUserId = createBody.employee.user_id;
-
-      const resendRes = await fetch(`${baseUrl}/employees/${tempEmpId}/resend-credentials`, {
+      const aliasRes = await fetch(`${baseUrl}/employees/${empId}/resend-credentials`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -219,58 +180,14 @@ describe('Dev Temp Password Tests (Task 12.2)', () => {
         },
       });
 
-      expect(resendRes.status).toBe(200);
-      const resendBody = await resendRes.json();
-      expect(resendBody.devTempPassword).toBeUndefined();
+      expect(aliasRes.status).toBe(200);
+      const aliasBody = await aliasRes.json();
+      expect(aliasBody.ok).toBe(true);
+      expect(aliasBody.email_sent).toBe(expectedEmailSent);
+      expect(aliasBody.emailSent).toBe(expectedEmailSent);
 
-      // Clean up temp record
-      await pool.query('DELETE FROM employee WHERE id = $1', [tempEmpId]);
-      await pool.query('DELETE FROM "user" WHERE id = $1', [tempUserId]);
-    });
-
-    it('Condition C: production mode (NODE_ENV = production) -> devTempPassword absent on both endpoints', async () => {
-      process.env.NODE_ENV = 'production';
-      // In production, sendStaffCredentialsEmail succeeds so endpoint doesn't return 500
-      mockSendStaffCredentialsEmail.mockResolvedValue({ sent: true });
-
-      const emailC = `dev_prod_${Date.now()}@meridianops.com`;
-      const createRes = await fetch(`${baseUrl}/employees`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${adminToken}`,
-        },
-        body: JSON.stringify({
-          name: 'Prod Hire Tech',
-          email: emailC,
-          role: 'security',
-          department: 'Security',
-          role_title: 'Security Officer',
-        }),
-      });
-
-      expect(createRes.status).toBe(201);
-      const createBody = await createRes.json();
-      expect(createBody.devTempPassword).toBeUndefined();
-
-      const tempEmpId = createBody.employee.id;
-      const tempUserId = createBody.employee.user_id;
-
-      const resendRes = await fetch(`${baseUrl}/employees/${tempEmpId}/resend-credentials`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${adminToken}`,
-        },
-      });
-
-      expect(resendRes.status).toBe(200);
-      const resendBody = await resendRes.json();
-      expect(resendBody.devTempPassword).toBeUndefined();
-
-      // Clean up temp record
-      await pool.query('DELETE FROM employee WHERE id = $1', [tempEmpId]);
-      await pool.query('DELETE FROM "user" WHERE id = $1', [tempUserId]);
-    });
-  });
+      const aliasInviteUrl = mockSendStaffInvitationEmail.mock.calls[0]?.[0]?.inviteUrl;
+      assertNoSecretLeakage(aliasBody, aliasInviteUrl);
+    }
+  );
 });

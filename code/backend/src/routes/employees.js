@@ -1,15 +1,16 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import crypto from 'crypto';
 import { pool } from '../db/pool.js';
-import { hashPassword } from '../utils/password.js';
-import { sendStaffCredentialsEmail } from '../utils/mail.js';
+import { INVITED_PASSWORD_SENTINEL, isAccountInvited } from '../utils/password.js';
+import { buildInviteUrl, sendStaffInvitationEmail } from '../utils/mail.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
-import { attachDevPassword } from '../utils/devPassword.js';
 
 export const employeesRouter = Router();
 
 const STAFF_ROLES = ['ground_crew', 'security', 'medical', 'ops_manager', 'admin'];
+const INVITE_EXPIRY_HOURS = 48;
 
 const createEmployeeSchema = z.object({
   name: z.string().trim().min(1, 'name is required').max(120, 'name must be at most 120 characters'),
@@ -28,11 +29,16 @@ const createEmployeeSchema = z.object({
   shift_pattern: z.string().trim().max(100).optional().nullable(),
 });
 
-// POST /employees — admin only. Creates the User account AND the
-// Employee record in one transaction, since an employee without a
-// login is useless and a staff-role user without an employee record
-// is a data-integrity gap. Returns a one-time temp password so the
-// admin can hand it to the new hire; only its hash is ever stored.
+function generateInvitationToken() {
+  const token = crypto.randomBytes(32).toString('hex');
+  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+  return { token, tokenHash };
+}
+
+// POST /employees — admin only. Creates the User account (not yet activated),
+// Employee record, and a 48-hour SHA-256 hashed invitation token in one
+// transaction, then sends the invitation email. Never accepts or returns a
+// password, token, or invitation link.
 employeesRouter.post('/', authenticate, requireRole('admin'), validate({ body: createEmployeeSchema }), async (req, res) => {
   const { name, email, role, department, role_title, certification, shift_pattern } = req.body;
 
@@ -40,23 +46,17 @@ employeesRouter.post('/', authenticate, requireRole('admin'), validate({ body: c
   try {
     await client.query('BEGIN');
 
-    const existing = await client.query('SELECT id FROM "user" WHERE LOWER(email) = LOWER($1)', [email]);
+    const existing = await client.query('SELECT id FROM "user" WHERE LOWER(BTRIM(email)) = LOWER($1)', [email]);
     if (existing.rows.length > 0) {
       await client.query('ROLLBACK');
       return res.status(409).json({ error: 'An account with that email already exists' });
     }
 
-    // Temp password: admin should tell the employee to change it on
-    // first login. Real systems would email a reset link instead —
-    // out of scope here, called out as a simplification.
-    const tempPassword = generateTempPassword();
-    const passwordHash = await hashPassword(tempPassword);
-
     const userResult = await client.query(
       `INSERT INTO "user" (name, email, password_hash, role)
        VALUES ($1, $2, $3, $4)
        RETURNING id, name, email, role`,
-      [name, email, passwordHash, role]
+      [name, email, INVITED_PASSWORD_SENTINEL, role]
     );
     const user = userResult.rows[0];
 
@@ -67,32 +67,35 @@ employeesRouter.post('/', authenticate, requireRole('admin'), validate({ body: c
       [user.id, department, role_title, certification || null, shift_pattern || null]
     );
 
+    const { token, tokenHash } = generateInvitationToken();
+    const expiresAt = new Date(Date.now() + INVITE_EXPIRY_HOURS * 60 * 60 * 1000);
+
+    await client.query(
+      `INSERT INTO staff_invitation (user_id, token_hash, expires_at)
+       VALUES ($1, $2, $3)`,
+      [user.id, tokenHash, expiresAt]
+    );
+
     await client.query('COMMIT');
 
-    const mailResult = await sendStaffCredentialsEmail({
+    const mailResult = await sendStaffInvitationEmail({
       to: user.email,
       name: user.name,
-      email: user.email,
-      tempPassword,
       role: user.role,
+      inviteUrl: buildInviteUrl(token),
+      expiresHours: INVITE_EXPIRY_HOURS,
     });
 
-    if (process.env.NODE_ENV === 'production' && !mailResult.sent) {
-      return res.status(500).json({ error: 'Could not send employee credentials email' });
-    }
+    const emailSent = Boolean(mailResult?.sent);
 
-    res.status(201).json(
-      attachDevPassword(
-        {
-          employee: { ...employeeResult.rows[0], user },
-          emailSent: mailResult.sent,
-          message: `Staff member registered; credentials have been emailed to ${user.email}`,
-        },
-        tempPassword,
-        mailResult.sent,
-        mailResult
-      )
-    );
+    res.status(201).json({
+      employee: { ...employeeResult.rows[0], user, account_status: 'invited' },
+      email_sent: emailSent,
+      emailSent,
+      message: emailSent
+        ? `Invitation sent to ${user.email}`
+        : 'Staff member created, but the invitation email could not be sent',
+    });
   } catch (err) {
     await client.query('ROLLBACK');
     if (err.code === '23505') {
@@ -105,68 +108,94 @@ employeesRouter.post('/', authenticate, requireRole('admin'), validate({ body: c
   }
 });
 
+// Shared handler for POST /employees/:id/resend-invite and legacy alias
 // POST /employees/:id/resend-credentials — admin only.
-// Generates a new random temporary password, updates password_hash,
-// emails credentials to the employee, and NEVER returns the password in response.
-employeesRouter.post('/:id/resend-credentials', authenticate, requireRole('admin'), async (req, res) => {
+// Invalidates previous unused invitation tokens, issues a new 48-hour token,
+// sends the invitation email, and never returns a password, token, or link.
+async function handleResendInvite(req, res) {
   const employeeId = parseInt(req.params.id, 10);
-  if (isNaN(employeeId)) return res.status(400).json({ error: 'Invalid employee ID' });
+  if (!Number.isInteger(employeeId) || employeeId <= 0) {
+    return res.status(400).json({ error: 'Invalid employee ID' });
+  }
 
+  const client = await pool.connect();
   try {
-    const { rows } = await pool.query(
-      `SELECT e.id, e.user_id, u.name, u.email, u.role
+    await client.query('BEGIN');
+
+    const { rows } = await client.query(
+      `SELECT e.id, e.user_id, u.name, u.email, u.role, u.password_hash
        FROM employee e
        JOIN "user" u ON u.id = e.user_id
-       WHERE e.id = $1`,
+       WHERE e.id = $1
+       FOR UPDATE OF u`,
       [employeeId]
     );
 
     if (rows.length === 0) {
+      await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Employee not found' });
     }
 
     const emp = rows[0];
-    const tempPassword = generateTempPassword();
-    const newHash = await hashPassword(tempPassword);
-
-    await pool.query('UPDATE "user" SET password_hash = $1 WHERE id = $2', [newHash, emp.user_id]);
-
-    const mailResult = await sendStaffCredentialsEmail({
-      to: emp.email,
-      name: emp.name,
-      email: emp.email,
-      tempPassword,
-      role: emp.role,
-    });
-
-    if (process.env.NODE_ENV === 'production' && !mailResult.sent) {
-      return res.status(500).json({ error: 'Failed to send credentials email' });
+    if (!isAccountInvited(emp.password_hash)) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Account is already activated' });
     }
 
-    res.json(
-      attachDevPassword(
-        {
-          ok: true,
-          emailSent: mailResult.sent,
-          message: `Credentials resent to ${emp.email}`,
-        },
-        tempPassword,
-        mailResult.sent,
-        mailResult
-      )
+    await client.query(
+      `UPDATE staff_invitation
+       SET used_at = NOW()
+       WHERE user_id = $1 AND used_at IS NULL`,
+      [emp.user_id]
     );
+
+    const { token, tokenHash } = generateInvitationToken();
+    const expiresAt = new Date(Date.now() + INVITE_EXPIRY_HOURS * 60 * 60 * 1000);
+
+    await client.query(
+      `INSERT INTO staff_invitation (user_id, token_hash, expires_at)
+       VALUES ($1, $2, $3)`,
+      [emp.user_id, tokenHash, expiresAt]
+    );
+
+    await client.query('COMMIT');
+
+    const mailResult = await sendStaffInvitationEmail({
+      to: emp.email,
+      name: emp.name,
+      role: emp.role,
+      inviteUrl: buildInviteUrl(token),
+      expiresHours: INVITE_EXPIRY_HOURS,
+    });
+
+    const emailSent = Boolean(mailResult?.sent);
+
+    res.json({
+      ok: true,
+      email_sent: emailSent,
+      emailSent,
+      message: emailSent
+        ? `Invitation sent to ${emp.email}`
+        : 'The invitation email could not be sent',
+    });
   } catch (err) {
-    console.error('resend credentials error:', err.message);
-    res.status(500).json({ error: 'Could not resend credentials' });
+    await client.query('ROLLBACK');
+    console.error('resend invite error:', err.message);
+    res.status(500).json({ error: 'Could not resend invitation' });
+  } finally {
+    client.release();
   }
-});
+}
+
+employeesRouter.post('/:id/resend-invite', authenticate, requireRole('admin'), handleResendInvite);
+employeesRouter.post('/:id/resend-credentials', authenticate, requireRole('admin'), handleResendInvite);
 
 // GET /employees — admin + ops_manager. Simple listing, optional
 // ?department= and ?status= filters.
 employeesRouter.get('/', authenticate, requireRole('admin', 'ops_manager'), async (req, res) => {
   const { department, status } = req.query;
   const conditions = [];
-  const params = [];
+  const params = [INVITED_PASSWORD_SENTINEL];
 
   if (department) {
     params.push(department);
@@ -181,7 +210,8 @@ employeesRouter.get('/', authenticate, requireRole('admin', 'ops_manager'), asyn
   try {
     const { rows } = await pool.query(
       `SELECT e.id, e.department, e.role_title, e.certification, e.shift_pattern, e.status,
-              u.id AS user_id, u.name, u.email, u.role
+              u.id AS user_id, u.name, u.email, u.role,
+              CASE WHEN u.password_hash = $1 THEN 'invited' ELSE 'active' END AS account_status
        FROM employee e
        JOIN "user" u ON u.id = e.user_id
        ${where}
@@ -200,11 +230,12 @@ employeesRouter.get('/:id', authenticate, requireRole('admin', 'ops_manager'), a
   try {
     const { rows } = await pool.query(
       `SELECT e.id, e.department, e.role_title, e.certification, e.shift_pattern, e.status,
-              u.id AS user_id, u.name, u.email, u.role
+              u.id AS user_id, u.name, u.email, u.role,
+              CASE WHEN u.password_hash = $2 THEN 'invited' ELSE 'active' END AS account_status
        FROM employee e
        JOIN "user" u ON u.id = e.user_id
        WHERE e.id = $1`,
-      [req.params.id]
+      [req.params.id, INVITED_PASSWORD_SENTINEL]
     );
     if (rows.length === 0) return res.status(404).json({ error: 'Employee not found' });
     res.json({ employee: rows[0] });
@@ -273,11 +304,3 @@ employeesRouter.patch('/:id/status', authenticate, requireRole('admin'), async (
     client.release();
   }
 });
-
-function generateTempPassword() {
-  // Not cryptographically precious — it's a one-time value the admin
-  // relays out-of-band and the employee is expected to change. Good
-  // enough for a school project; call this out in the report as a
-  // simplification vs. a real email-based reset flow.
-  return Math.random().toString(36).slice(-10) + 'A1!';
-}

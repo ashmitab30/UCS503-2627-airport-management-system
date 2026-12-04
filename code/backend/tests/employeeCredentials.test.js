@@ -2,10 +2,10 @@ import express from 'express';
 import http from 'http';
 import { pool } from '../src/db/pool.js';
 import { employeesRouter } from '../src/routes/employees.js';
-import { hashPassword, comparePassword } from '../src/utils/password.js';
+import { hashPassword, INVITED_PASSWORD_SENTINEL } from '../src/utils/password.js';
 import { signToken } from '../src/utils/jwt.js';
 
-describe('Employee Credentials & Resend Tests (POST /employees)', () => {
+describe('Employee Invitation & Resend Tests (POST /employees)', () => {
   let server;
   let baseUrl;
   let adminUser;
@@ -51,6 +51,9 @@ describe('Employee Credentials & Resend Tests (POST /employees)', () => {
   });
 
   afterAll(async () => {
+    if (createdUserId) {
+      await pool.query('DELETE FROM staff_invitation WHERE user_id = $1', [createdUserId]);
+    }
     if (createdEmployeeId) {
       await pool.query('DELETE FROM employee WHERE id = $1', [createdEmployeeId]);
     }
@@ -68,7 +71,7 @@ describe('Employee Credentials & Resend Tests (POST /employees)', () => {
     }
   });
 
-  it('1. POST /employees creates an employee without returning tempPassword in response', async () => {
+  it('1. POST /employees creates an invited employee without returning password or token', async () => {
     const email = `emp_new_${Date.now()}@meridianops.com`;
     const res = await fetch(`${baseUrl}/employees`, {
       method: 'POST',
@@ -90,53 +93,107 @@ describe('Employee Credentials & Resend Tests (POST /employees)', () => {
     const body = await res.json();
     expect(body.employee).toBeDefined();
     expect(body.employee.user.email).toBe(email);
+    expect(body.employee.account_status).toBe('invited');
     expect(body.tempPassword).toBeUndefined();
-    expect(body.emailSent).toBe(true);
-    expect(body.message).toMatch(/credentials have been emailed/i);
+    expect(body.devTempPassword).toBeUndefined();
+    expect(body.password).toBeUndefined();
+    expect(body.token).toBeUndefined();
+    expect(body.inviteUrl).toBeUndefined();
+    expect(typeof body.email_sent).toBe('boolean');
+    expect(body.emailSent).toBe(body.email_sent);
+    expect(body.message).toMatch(/invitation/i);
 
     createdEmployeeId = body.employee.id;
     createdUserId = body.employee.user_id;
 
     const uRow = await pool.query('SELECT password_hash FROM "user" WHERE id = $1', [createdUserId]);
-    expect(uRow.rows[0].password_hash).toBeTruthy();
+    expect(uRow.rows[0].password_hash).toBe(INVITED_PASSWORD_SENTINEL);
+
+    const invRow = await pool.query(
+      'SELECT token_hash, used_at FROM staff_invitation WHERE user_id = $1',
+      [createdUserId]
+    );
+    expect(invRow.rows.length).toBe(1);
+    expect(invRow.rows[0].token_hash).toMatch(/^[a-f0-9]{64}$/);
+    expect(invRow.rows[0].used_at).toBeNull();
   });
 
-  it('2. POST /employees/:id/resend-credentials succeeds for admin, updates hash, and does not return password', async () => {
-    const beforeRow = await pool.query('SELECT password_hash FROM "user" WHERE id = $1', [createdUserId]);
-    const oldHash = beforeRow.rows[0].password_hash;
+  it('2. POST /employees/:id/resend-invite and legacy resend-credentials alias rotate invitation token hash without returning password or token', async () => {
+    const beforeInv = await pool.query(
+      'SELECT id, token_hash FROM staff_invitation WHERE user_id = $1 AND used_at IS NULL',
+      [createdUserId]
+    );
+    expect(beforeInv.rows.length).toBe(1);
+    const firstInvId = beforeInv.rows[0].id;
+    const firstHash = beforeInv.rows[0].token_hash;
 
-    const res = await fetch(`${baseUrl}/employees/${createdEmployeeId}/resend-credentials`, {
+    const res1 = await fetch(`${baseUrl}/employees/${createdEmployeeId}/resend-invite`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${adminToken}`,
       },
     });
+    expect(res1.status).toBe(200);
+    const body1 = await res1.json();
+    expect(body1.ok).toBe(true);
+    expect(typeof body1.email_sent).toBe('boolean');
+    expect(body1.emailSent).toBe(body1.email_sent);
+    expect(body1.message).toMatch(/invitation/i);
+    expect(body1.tempPassword).toBeUndefined();
+    expect(body1.devTempPassword).toBeUndefined();
+    expect(body1.password).toBeUndefined();
+    expect(body1.token).toBeUndefined();
 
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.ok).toBe(true);
-    expect(body.emailSent).toBe(true);
-    expect(body.message).toMatch(/credentials resent to/i);
-    expect(body.tempPassword).toBeUndefined();
-    expect(body.password).toBeUndefined();
+    const oldRow = await pool.query('SELECT used_at FROM staff_invitation WHERE id = $1', [firstInvId]);
+    expect(oldRow.rows[0].used_at).not.toBeNull();
 
-    const afterRow = await pool.query('SELECT password_hash FROM "user" WHERE id = $1', [createdUserId]);
-    const newHash = afterRow.rows[0].password_hash;
-    expect(newHash).not.toBe(oldHash);
+    const midInv = await pool.query(
+      'SELECT id, token_hash FROM staff_invitation WHERE user_id = $1 AND used_at IS NULL',
+      [createdUserId]
+    );
+    expect(midInv.rows.length).toBe(1);
+    expect(midInv.rows[0].token_hash).not.toBe(firstHash);
+
+    // Legacy alias POST /employees/:id/resend-credentials also works
+    const res2 = await fetch(`${baseUrl}/employees/${createdEmployeeId}/resend-credentials`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+    });
+    expect(res2.status).toBe(200);
+    const body2 = await res2.json();
+    expect(body2.ok).toBe(true);
+    expect(body2.tempPassword).toBeUndefined();
+    expect(body2.devTempPassword).toBeUndefined();
+    expect(body2.password).toBeUndefined();
+    expect(body2.token).toBeUndefined();
+
+    const secondOldRow = await pool.query('SELECT used_at FROM staff_invitation WHERE id = $1', [midInv.rows[0].id]);
+    expect(secondOldRow.rows[0].used_at).not.toBeNull();
   });
 
-  it('3. POST /employees/:id/resend-credentials rejects non-admin with 403', async () => {
-    const res = await fetch(`${baseUrl}/employees/${createdEmployeeId}/resend-credentials`, {
+  it('3. POST /employees/:id/resend-invite and resend-credentials reject non-admin with 403', async () => {
+    const res1 = await fetch(`${baseUrl}/employees/${createdEmployeeId}/resend-invite`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${nonAdminToken}`,
       },
     });
+    expect(res1.status).toBe(403);
+    expect((await res1.json()).error).toBe('Forbidden');
 
-    expect(res.status).toBe(403);
-    const body = await res.json();
-    expect(body.error).toBe('Forbidden');
+    const res2 = await fetch(`${baseUrl}/employees/${createdEmployeeId}/resend-credentials`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${nonAdminToken}`,
+      },
+    });
+    expect(res2.status).toBe(403);
+    expect((await res2.json()).error).toBe('Forbidden');
   });
 });

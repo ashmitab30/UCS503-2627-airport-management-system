@@ -4,6 +4,7 @@ import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import { SocketProvider } from './context/SocketContext.jsx';
 import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
+import SetPassword from './pages/SetPassword.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import BookFlight from './pages/BookFlight.jsx';
 import MyFlights from './pages/MyFlights.jsx';
@@ -70,6 +71,7 @@ export default function App() {
           <Route path="/status" element={<HealthCheck />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
+          <Route path="/set-password" element={<SetPassword />} />
           <Route element={<ProtectedRoute><PassengerLayout /></ProtectedRoute>}>
             <Route path="/dashboard" element={<DashboardRoute />} />
             <Route path="/book" element={<BookFlight />} />

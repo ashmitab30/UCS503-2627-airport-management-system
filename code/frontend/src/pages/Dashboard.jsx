@@ -833,7 +833,6 @@ export function StaffManagement({ token }) {
   const [resendingId, setResendingId] = useState(null);
   const [resendStatus, setResendStatus] = useState({});
   const [cooldowns, setCooldowns] = useState({});
-  const [copiedDevPass, setCopiedDevPass] = useState(null);
 
   const loadEmployees = useCallback(async () => {
     try {
@@ -882,24 +881,44 @@ export function StaffManagement({ token }) {
     }
   }
 
-  async function handleResendCredentials(employeeId) {
+  async function handleResendInvite(employeeId, { updateCreatedBanner = false } = {}) {
     setResendingId(employeeId);
     setResendStatus((prev) => ({ ...prev, [employeeId]: null }));
     try {
-      const res = await apiFetch(`/employees/${employeeId}/resend-credentials`, {
+      const res = await apiFetch(`/employees/${employeeId}/resend-invite`, {
         method: 'POST',
         token,
       });
+      const emailSent = Boolean(res.email_sent ?? res.emailSent);
       const targetEmp = employees.find((emp) => emp.id === employeeId);
+      const targetEmail = targetEmp?.email || created?.employee?.user?.email || '';
+      const message = emailSent
+        ? `Invitation sent to ${targetEmail || 'the staff member'}`
+        : 'The invitation email could not be sent';
+
       setResendStatus((prev) => ({
         ...prev,
         [employeeId]: {
-          error: false,
-          message: res.message || 'Credentials resent via email.',
-          devTempPassword: res.devTempPassword,
-          email: targetEmp?.email,
+          error: !emailSent,
+          message,
         },
       }));
+
+      if (updateCreatedBanner && created?.employee?.id === employeeId) {
+        setCreated((prev) =>
+          prev
+            ? {
+                ...prev,
+                email_sent: emailSent,
+                emailSent,
+                message: emailSent
+                  ? `Invitation sent to ${prev.employee?.user?.email || targetEmail}`
+                  : 'Staff member created, but the invitation email could not be sent',
+              }
+            : prev
+        );
+      }
+
       setCooldowns((prev) => ({ ...prev, [employeeId]: 30 }));
       const timer = setInterval(() => {
         setCooldowns((prev) => {
@@ -916,7 +935,7 @@ export function StaffManagement({ token }) {
     } catch (err) {
       setResendStatus((prev) => ({
         ...prev,
-        [employeeId]: { error: true, message: err.message || 'Failed to resend credentials' },
+        [employeeId]: { error: true, message: err.message || 'Failed to resend invitation' },
       }));
     } finally {
       setResendingId(null);
@@ -1004,48 +1023,50 @@ export function StaffManagement({ token }) {
           </label>
 
           <div style={{ gridColumn: '1 / -1', marginTop: '6px' }}>
-            {error && <p style={styles.error}>{error}</p>}
-            {created && (
-              <p style={styles.success}>
-                Staff member registered; credentials have been emailed to {created.employee?.user?.email || created.employee?.user?.name || 'the employee'}.
+            {error && (
+              <p role="alert" style={styles.error}>
+                {error}
               </p>
             )}
-            {/* TEMPORARY DEV AID: delete this block and devPassword.js before deployment */}
-            {created?.devTempPassword && (
+            {created && (created.email_sent ?? created.emailSent) && (
+              <p role="status" style={styles.success}>
+                Invitation sent to {created.employee?.user?.email || created.employee?.email || 'the staff member'}
+              </p>
+            )}
+            {created && !(created.email_sent ?? created.emailSent) && (
               <div
+                role="alert"
                 style={{
-                  backgroundColor: '#fef3c7',
-                  border: '1px solid #f59e0b',
-                  borderRadius: '8px',
+                  backgroundColor: 'var(--color-error-container)',
+                  color: 'var(--color-on-error-container)',
+                  borderRadius: '10px',
                   padding: '12px 16px',
-                  margin: '12px 0',
-                  color: '#92400e',
+                  marginBottom: '12px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '12px',
+                  flexWrap: 'wrap',
                   fontSize: '13px',
+                  fontWeight: 600,
                 }}
               >
-                <div style={{ fontWeight: 700, marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <span className="material-symbols-outlined" style={{ fontSize: '18px', color: '#b45309' }}>warning</span>
-                  DEV ONLY: temporary password (email not sent)
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
-                  <div>
-                    <span>Email: <strong>{created.employee?.user?.email || 'N/A'}</strong></span>
-                    <span style={{ margin: '0 8px' }}>•</span>
-                    <span>Password: <code style={{ backgroundColor: '#fde68a', padding: '2px 6px', borderRadius: '4px', fontWeight: 700, fontFamily: 'monospace' }}>{created.devTempPassword}</code></span>
-                  </div>
+                <span>Staff member created, but the invitation email could not be sent</span>
+                {created.employee?.id && (
                   <button
                     type="button"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(created.devTempPassword);
-                      setCopiedDevPass('created');
-                      setTimeout(() => setCopiedDevPass(null), 2000);
-                    }}
+                    onClick={() => handleResendInvite(created.employee.id, { updateCreatedBanner: true })}
+                    disabled={resendingId === created.employee.id || cooldowns[created.employee.id] > 0}
                     className="btn-glass"
-                    style={{ padding: '4px 10px', fontSize: '12px', borderColor: '#f59e0b', color: '#92400e', fontWeight: 600 }}
+                    style={{ padding: '6px 12px', fontSize: '12px', whiteSpace: 'nowrap' }}
                   >
-                    {copiedDevPass === 'created' ? 'Copied!' : 'Copy'}
+                    {resendingId === created.employee.id
+                      ? 'Resending…'
+                      : cooldowns[created.employee.id] > 0
+                        ? `Wait ${cooldowns[created.employee.id]}s`
+                        : 'Resend invitation'}
                   </button>
-                </div>
+                )}
               </div>
             )}
             <button className="btn-primary-aero" type="submit" disabled={submitting}>
@@ -1078,12 +1099,15 @@ export function StaffManagement({ token }) {
                 <th>Role</th>
                 <th>Department</th>
                 <th>Role Title</th>
+                <th>Account</th>
                 <th>Duty Status</th>
                 <th>Actions</th>
               </tr>
             </thead>
             <tbody>
-              {employees.map((e) => (
+              {employees.map((e) => {
+                const isInvited = e.account_status === 'invited';
+                return (
                 <tr key={e.id}>
                   <td><strong>{e.name}</strong></td>
                   <td>
@@ -1094,81 +1118,57 @@ export function StaffManagement({ token }) {
                   <td>{e.department}</td>
                   <td>{e.role_title}</td>
                   <td>
+                    <span className={`status-pill ${isInvited ? 'status-pill-amber' : 'status-pill-green'}`}>
+                      <span className={`dot-indicator ${isInvited ? 'amber' : 'green'}`} />
+                      {isInvited ? 'Invited' : 'Active'}
+                    </span>
+                  </td>
+                  <td>
                     <span className="status-pill status-pill-green">
                       <span className="dot-indicator green" />
                       {e.status || 'Active'}
                     </span>
                   </td>
                   <td>
-                    <button
-                      type="button"
-                      onClick={() => handleResendCredentials(e.id)}
-                      disabled={resendingId === e.id || cooldowns[e.id] > 0}
-                      className="btn-glass"
-                      style={{ padding: '6px 12px', fontSize: '11px', whiteSpace: 'nowrap' }}
-                    >
-                      {resendingId === e.id
-                        ? 'Resending…'
-                        : cooldowns[e.id] > 0
-                          ? `Wait ${cooldowns[e.id]}s`
-                          : 'Resend credentials'}
-                    </button>
-                    {resendStatus[e.id] && (
-                      <div
-                        style={{
-                          fontSize: '11px',
-                          marginTop: '4px',
-                          color: resendStatus[e.id].error ? 'var(--color-critical)' : '#059669',
-                          fontWeight: 600,
-                        }}
-                      >
-                        {resendStatus[e.id].message}
-                      </div>
-                    )}
-                    {/* TEMPORARY DEV AID: delete this block and devPassword.js before deployment */}
-                    {resendStatus[e.id]?.devTempPassword && (
-                      <div
-                        style={{
-                          backgroundColor: '#fef3c7',
-                          border: '1px solid #f59e0b',
-                          borderRadius: '6px',
-                          padding: '8px 10px',
-                          marginTop: '6px',
-                          color: '#92400e',
-                          fontSize: '11px',
-                          textAlign: 'left',
-                        }}
-                      >
-                        <div style={{ fontWeight: 700, marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          <span className="material-symbols-outlined" style={{ fontSize: '14px', color: '#b45309' }}>warning</span>
-                          DEV ONLY: temporary password (email not sent)
-                        </div>
-                        <div style={{ marginBottom: '6px' }}>
-                          <div>Email: <strong>{resendStatus[e.id].email || e.email}</strong></div>
-                          <div style={{ marginTop: '2px' }}>
-                            Password: <code style={{ backgroundColor: '#fde68a', padding: '1px 4px', borderRadius: '3px', fontWeight: 700, fontFamily: 'monospace' }}>{resendStatus[e.id].devTempPassword}</code>
-                          </div>
-                        </div>
+                    {isInvited ? (
+                      <>
                         <button
                           type="button"
-                          onClick={() => {
-                            navigator.clipboard?.writeText(resendStatus[e.id].devTempPassword);
-                            setCopiedDevPass(e.id);
-                            setTimeout(() => setCopiedDevPass(null), 2000);
-                          }}
+                          onClick={() => handleResendInvite(e.id)}
+                          disabled={resendingId === e.id || cooldowns[e.id] > 0}
                           className="btn-glass"
-                          style={{ padding: '2px 8px', fontSize: '11px', borderColor: '#f59e0b', color: '#92400e', fontWeight: 600 }}
+                          style={{ padding: '6px 12px', fontSize: '11px', whiteSpace: 'nowrap' }}
                         >
-                          {copiedDevPass === e.id ? 'Copied!' : 'Copy'}
+                          {resendingId === e.id
+                            ? 'Resending…'
+                            : cooldowns[e.id] > 0
+                              ? `Wait ${cooldowns[e.id]}s`
+                              : 'Resend invitation'}
                         </button>
-                      </div>
+                        {resendStatus[e.id] && (
+                          <div
+                            role={resendStatus[e.id].error ? 'alert' : 'status'}
+                            style={{
+                              fontSize: '11px',
+                              marginTop: '4px',
+                              color: resendStatus[e.id].error ? 'var(--color-critical)' : '#059669',
+                              fontWeight: 600,
+                            }}
+                          >
+                            {resendStatus[e.id].message}
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <span style={{ fontSize: '12px', color: 'var(--color-outline)' }}>—</span>
                     )}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
               {employees.length === 0 && (
                 <tr>
-                  <td colSpan={6} style={{ textAlign: 'center', padding: '2rem', color: 'var(--color-outline)' }}>
+                  <td colSpan={7} style={{ textAlign: 'center', padding: '2rem', color: 'var(--color-outline)' }}>
                     No staff members registered.
                   </td>
                 </tr>
